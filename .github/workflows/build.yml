@@ -1,0 +1,91 @@
+name: Build
+
+# Baut und testet bei jedem Push. Ein Versions-Tag wie v1.0.0
+# legt die fertigen Dateien zusätzlich in einem Release ab.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            program: tankbuch
+            archive: Tankbuch-Linux.tar.gz
+            ldflags: -s -w
+          - os: windows-latest
+            program: Tankbuch.exe
+            archive: Tankbuch-Windows.zip
+            ldflags: -s -w -H windowsgui
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+      GOARCH: amd64
+      PROGRAM: ${{ matrix.program }}
+      ARCHIVE: ${{ matrix.archive }}
+      LDFLAGS: ${{ matrix.ldflags }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Testen
+        run: |
+          go vet .
+          go test .
+      - name: Bauen
+        run: go build -trimpath -ldflags "$LDFLAGS" -o "$PROGRAM" .
+      - name: Programm starten und Seite abrufen
+        run: |
+          "./$PROGRAM" -no-open -data "$RUNNER_TEMP/daten" > "$RUNNER_TEMP/adresse.txt" &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for i in $(seq 30); do
+            [ -s "$RUNNER_TEMP/adresse.txt" ] && break
+            sleep 1
+          done
+          url=$(tr -d '\r\n' < "$RUNNER_TEMP/adresse.txt")
+          curl -fsS --max-time 10 "$url" | grep "<title>"
+      - name: Packen
+        run: |
+          case "$ARCHIVE" in
+            *.zip) 7z a "$ARCHIVE" "$PROGRAM" README.md ;;
+            *) tar czf "$ARCHIVE" "$PROGRAM" README.md ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release anlegen und Dateien anhängen
+        run: |
+          # Wer das Release auf der GitHub-Seite anlegt, hat es hier schon.
+          gh release view "$TAG" || gh release create "$TAG" --verify-tag --title "Tankbuch $TAG" --generate-notes
+          gh release upload "$TAG" dist/* --clobber
