@@ -13,8 +13,10 @@ function applyDesign(d){const r=document.documentElement;if(d)r.dataset.design=d
 applyDesign();darkOS.addEventListener('change',()=>applyDesign());
 </script>
 <style>
-:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--accent:#257de0;--link:#1b64be;--wash:#f1f5fa;--err:#b32425;--button:#1b64be}
-:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--accent:#338ced;--link:#6aabf1;--wash:#222932;--err:#f08a8a;--button:#2370cd}
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--accent:#257de0;--link:#1b64be;--wash:#f1f5fa;--err:#b32425;--button:#1b64be;
+ --c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2;--c8:#ec4647}
+:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--accent:#338ced;--link:#6aabf1;--wash:#222932;--err:#f08a8a;--button:#2370cd;
+ --c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#eb6263}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -49,6 +51,11 @@ main{padding-top:20px!important;padding-bottom:48px!important}
 .plot text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
 .tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);font-size:13px;line-height:1.35;padding:6px 9px;border-radius:5px;white-space:nowrap;z-index:3}
 .tip b{display:block;font-size:14px}
+.tip .row{display:flex;gap:7px;align-items:center}.tip .row b{display:inline;font-size:13px}
+.key{display:inline-block;flex:none;width:14px;height:3px;border-radius:2px;vertical-align:middle}
+.legend{display:flex;flex-wrap:wrap;gap:3px 16px;margin-bottom:6px;font-size:13px;color:var(--ink2)}.legend .key,th .key,.pick .key{margin-right:6px}
+.pick{display:flex;flex-wrap:wrap;gap:6px 14px}.bar .pick label{color:var(--ink);cursor:pointer}.pick input{margin:0 6px 0 0;vertical-align:-1px;accent-color:var(--button)}
+table.cmp th[scope=row]{color:var(--ink2);font-weight:400;font-size:14px}table.cmp td{font-weight:500}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--grid);white-space:nowrap}
@@ -122,12 +129,12 @@ function load(b){const x=sections(b.csv),v=x.Vehicle.rows[0]||{},L=x.Log;
   lat:num(r.latitude),lon:num(r.longitude),city:r.City,notes:r.Notes,missed:r.Missed==='1',type:r.FuelType,price:num(r.VolumePrice)||null,sid:r.StationID==='0'?'':r.StationID,excl:num(r.ExcludeDistance)||0,
   weather:weather(r.Weather),pics:pics[r.UniqueId]||[]})).filter(f=>f.date&&f.odo!=null).sort((a,b)=>a.odo-b.odo||a.date-b.date);
  /* Verbrauch nur zwischen Volltankungen; Teiltankungen zählen zur nächsten vollen */
- let prev=null,anchor=false,sf=0,sd=0;
+ let prev=null,anchor=false,sf=0,sd=0,sc=0;
  for(const f of fills){
   f.dist=prev&&!f.missed?Math.max(0,f.odo-prev.odo-f.excl):null;
   if(f.missed)anchor=false;
-  if(anchor){sf+=f.fuel;sd+=f.dist||0;if(f.full&&sd>0)f.seg={fuel:sf,dist:sd}}
-  if(f.full){anchor=true;sf=sd=0}
+  if(anchor){sf+=f.fuel;sd+=f.dist||0;sc+=f.cost??NaN;if(f.full&&sd>0)f.seg={fuel:sf,dist:sd,cost:sc}}
+  if(f.full){anchor=true;sf=sd=sc=0}
   prev=f}
  for(const f of fills)if(metric&&f.con==null&&f.seg)f.con=f.seg.fuel/f.seg.dist*100;
  const names={};for(const f of fills)names[f.sid||f.city]=f.city;
@@ -140,34 +147,44 @@ const sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
 function stats(F){const g=F.filter(f=>f.seg),d=F.filter(f=>f.dist>0&&f.cost!=null),p=F.filter(f=>f.price&&f.fuel);
  return{dist:sum(F,f=>f.dist),fuel:sum(F,f=>f.fuel),cost:sum(F,f=>f.cost),con:g.length?sum(g,f=>f.seg.fuel)/sum(g,f=>f.seg.dist)*100:null,
   per100:d.length?sum(d,f=>f.cost)/sum(d,f=>f.dist)*100:null,price:p.length?sum(p,f=>f.price*f.fuel)/sum(p,f=>f.fuel):null}}
+/* Ohne metrische Einheiten gilt der Verbrauch aus dem Backup, dann als Mittel der Einzelwerte */
+function consumption(u,F){if(u.metric)return stats(F).con;const c=F.filter(f=>f.con);return c.length?sum(c,f=>f.con)/c.length:null}
 
 /* ---------- Diagramme ---------- */
 function ticks(lo,hi,n=4){const raw=(hi-lo)/n||1,m=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(x=>x*m).find(x=>x>=raw*.999);const a=[];for(let i=Math.floor(lo/st+1e-9);;i++){a.push(+(i*st).toFixed(6));if(i*st>=hi-1e-9)break}return{a,d:Math.max(0,-Math.floor(Math.log10(st)+1e-9))+(st/m===2.5?1:0)}}
 let observers=[];
-function plot(title,sub,label,draw){const box=h('div',{class:'plot'}),card=h('section',{class:'card'},h('h2',{},title),h('p',{},sub),box);
+function plot(title,sub,label,draw,legend){const box=h('div',{class:'plot'}),card=h('section',{class:'card'},h('h2',{},title),h('p',{},sub),legend,box);
  const ro=new ResizeObserver(()=>{const w=box.clientWidth;if(w<50||box.dataset.w==w)return;box.dataset.w=w;box.replaceChildren();draw(box,w,box.clientHeight,label)});ro.observe(box);observers.push(ro);return card}
 function interactive(box,svg,n,xOf,tipOf,mark){let i=-1;const tip=h('div',{class:'tip',hidden:true});box.append(tip);
- const show=k=>{i=Math.max(0,Math.min(n-1,k));const[y]=mark(i);const[a,b]=tipOf(i);tip.replaceChildren(h('b',{},a),b);tip.hidden=false;
-  const w=tip.offsetWidth,x=xOf(i),l=x+12+w>box.clientWidth?x-w-12:x+12;tip.style.left=Math.max(0,l)+'px';tip.style.top=Math.max(0,Math.min(box.clientHeight-60,y-24))+'px'};
+ const show=k=>{i=Math.max(0,Math.min(n-1,k));const[y]=mark(i);const[a,b]=tipOf(i);tip.replaceChildren(h('b',{},a),...[b].flat());tip.hidden=false;
+  const w=tip.offsetWidth,x=xOf(i),l=x+12+w>box.clientWidth?x-w-12:x+12;tip.style.left=Math.max(0,l)+'px';tip.style.top=Math.max(0,Math.min(box.clientHeight-tip.offsetHeight-4,y-24))+'px'};
  const hide=()=>{tip.hidden=true;mark(-1)};
  svg.addEventListener('pointermove',e=>{const x=e.clientX-svg.getBoundingClientRect().left;let b=0;for(let k=1;k<n;k++)if(Math.abs(xOf(k)-x)<Math.abs(xOf(b)-x))b=k;show(b)});
  svg.addEventListener('pointerleave',hide);svg.addEventListener('blur',hide);svg.addEventListener('focus',()=>{if(svg.matches(':focus-visible'))show(n-1)});
  svg.addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();show(i+d)}})}
 function frame(box,w,H,label,t,Y,L,R){const svg=s('svg',{viewBox:`0 0 ${w} ${H}`,tabindex:0,role:'img','aria-label':label});
  for(const v of t.a){svg.append(s('line',{x1:L,x2:w-R,y1:Y(v),y2:Y(v),stroke:'var(--grid)'}),s('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},nf(v,t.d)))}box.append(svg);return svg}
-function line(title,sub,pts,avg,d,unit){if(pts.length<2)return null;
- return plot(title,sub,`${title}, ${pts.length} Werte, Durchschnitt ${nf(avg,d)} ${unit}. Mit den Pfeiltasten durchblättern.`,(box,w,H,label)=>{
-  const vs=pts.map(p=>p.v),t=ticks(Math.min(...vs),Math.max(...vs)),lo=t.a[0],hi=t.a.at(-1),L=42,R=12,T=16,B=24;
-  const x0=+pts[0].date,x1=+pts.at(-1).date,X=v=>L+6+(v-x0)/(x1-x0||1)*(w-L-R-12),Y=v=>T+(hi-v)/(hi-lo||1)*(H-T-B);
+const key=c=>h('span',{class:'key',style:`background:${c}`});
+/* Eine Linie mit Durchschnitt (avg) oder mehrere benannte Linien mit Legende */
+function line(title,sub,series,d,unit,avg){series=series.filter(q=>q.pts.length);const all=series.flatMap(q=>q.pts);if(all.length<2)return null;
+ const named=series[0].name!=null,dates=[...new Set(all.map(p=>+p.date))].sort((a,b)=>a-b);
+ return plot(title,sub,`${title}${named?' von '+series.map(q=>q.name).join(', '):''}, ${all.length} Werte${avg!=null?`, Durchschnitt ${nf(avg,d)} ${unit}`:''}. Mit den Pfeiltasten durchblättern.`,(box,w,H,label)=>{
+  const vs=all.map(p=>p.v),t=ticks(Math.min(...vs),Math.max(...vs)),lo=t.a[0],hi=t.a.at(-1),L=42,R=12,T=16,B=24;
+  const x0=dates[0],x1=dates.at(-1),X=v=>L+6+(v-x0)/(x1-x0||1)*(w-L-R-12),Y=v=>T+(hi-v)/(hi-lo||1)*(H-T-B);
   const svg=frame(box,w,H,label,t,Y,L,R);
   const months=(x1-x0)/2.63e9,fit=Math.max(2,Math.floor((w-L)/62)),step=[1,2,3,6,12,24,60].find(k=>months/k<=fit)||120,a=new Date(x0);
   for(let c=new Date(a.getFullYear(),Math.ceil(a.getMonth()/Math.min(step,12))*Math.min(step,12),1);+c<=x1;c=new Date(c.getFullYear(),c.getMonth()+step,1)){if(+c<x0||X(+c)>w-22)continue;
    svg.append(s('text',{x:X(+c),y:H-5,'text-anchor':'middle'},step>=12?String(c.getFullYear()):`${MON[c.getMonth()]} ${String(c.getFullYear()).slice(2)}`))}
-  svg.append(s('line',{x1:L,x2:w-R,y1:Y(avg),y2:Y(avg),stroke:'var(--ink2)','stroke-width':1.5,'stroke-dasharray':'6 4'}));
-  svg.append(s('path',{d:'M'+pts.map(p=>X(+p.date).toFixed(1)+' '+Y(p.v).toFixed(1)).join('L'),fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
-  const cross=s('line',{y1:T,y2:H-B,stroke:'var(--axis)',visibility:'hidden'}),dot=s('circle',{r:5,fill:'var(--accent)',stroke:'var(--surface)','stroke-width':2});svg.append(cross,dot);
-  const mark=i=>{const p=pts[i<0?pts.length-1:i],x=X(+p.date),y=Y(p.v);dot.setAttribute('cx',x);dot.setAttribute('cy',y);cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility',i<0?'hidden':'visible');return[y]};mark(-1);
-  interactive(box,svg,pts.length,i=>X(+pts[i].date),i=>[nf(pts[i].v,d)+' '+unit,`${day(pts[i].date)}, ${pts[i].t}`],mark)})}
+  if(avg!=null)svg.append(s('line',{x1:L,x2:w-R,y1:Y(avg),y2:Y(avg),stroke:'var(--ink2)','stroke-width':1.5,'stroke-dasharray':'6 4'}));
+  for(const q of series)svg.append(s('path',{d:'M'+q.pts.map(p=>X(+p.date).toFixed(1)+' '+Y(p.v).toFixed(1)).join('L'),fill:'none',stroke:q.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+  const cross=s('line',{y1:T,y2:H-B,stroke:'var(--axis)',visibility:'hidden'}),dots=series.map(q=>s('circle',{r:5,fill:q.color,stroke:'var(--surface)','stroke-width':2}));svg.append(cross,...dots);
+  /* Je Linie die letzte Tankung bis zu diesem Tag; davor und nach dem Ende der Linie nichts */
+  const at=i=>series.map(q=>i<0?q.pts.at(-1):+q.pts.at(-1).date<dates[i]?null:q.pts.findLast(p=>+p.date<=dates[i]));
+  const mark=i=>{const P=at(i),x=X(dates[Math.max(0,i)]);P.forEach((p,k)=>{dots[k].setAttribute('visibility',p?'visible':'hidden');if(p){dots[k].setAttribute('cx',X(+p.date));dots[k].setAttribute('cy',Y(p.v))}});
+   cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility',i<0?'hidden':'visible');return[Math.min(...P.filter(Boolean).map(p=>Y(p.v)))]};mark(-1);
+  interactive(box,svg,dates.length,i=>X(dates[i]),i=>{const P=at(i);if(!named)return[nf(P[0].v,d)+' '+unit,`${day(P[0].date)}, ${P[0].t}`];
+   return[day(new Date(dates[i])),series.flatMap((q,k)=>P[k]?[h('div',{class:'row'},key(q.color),h('b',{},nf(P[k].v,d)+' '+unit),q.name+(day(P[k].date)===day(new Date(dates[i]))?'':`, getankt ${day(P[k].date)}`))]:[])]},mark)},
+  named&&h('div',{class:'legend'},series.map(q=>h('span',{},key(q.color),q.name))))}
 function bars(title,sub,data,d,unit){if(!data.length)return null;
  return plot(title,sub,`${title}, ${data.length} Balken. Mit den Pfeiltasten durchblättern.`,(box,w,H,label)=>{
   const t=ticks(0,Math.max(...data.map(b=>b.v),1)),hi=t.a.at(-1),L=48,R=8,T=16,B=24,bw=(w-L-R)/data.length,W=Math.max(1,Math.min(24,bw-2)),Y=v=>T+(hi-v)/hi*(H-T-B),X=i=>L+bw*(i+.5);
@@ -184,7 +201,9 @@ function monthly(F,val){const o=new Map(),a=F[0].date,z=F.at(-1).date;for(let c=
 
 /* ---------- Ansichten ---------- */
 let cars=[],car=null,tab='over',range='all',sort={k:'date',d:-1},query='';
-const inRange=d=>{if(range==='all')return true;if(range==='12'){const e=car.fills.at(-1)?.date||new Date();return d>new Date(e.getFullYear()-1,e.getMonth(),e.getDate(),23,59)}return d.getFullYear()===+range};
+const inRange=(d,r=range,e=car.fills.at(-1)?.date||new Date())=>r==='all'||(r==='12'?d>new Date(e.getFullYear()-1,e.getMonth(),e.getDate(),23,59):d.getFullYear()===+r);
+const yearsOf=L=>[...new Set(L.map(f=>f.date.getFullYear()))].sort((a,b)=>b-a);
+const rangeSelect=(cur,opts,set)=>[h('label',{for:'range'},'Zeitraum'),h('select',{id:'range',onchange:e=>{set(e.target.value);render();$('range').focus()}},opts.map(([v,t])=>h('option',{value:v,selected:v===cur},t)))];
 function table(cols,rows,opt={}){return h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},cols.map(c=>h('th',{class:c.n&&'n',scope:'col','aria-sort':opt.sort&&opt.sort.k===c.k?(opt.sort.d>0?'ascending':'descending'):null},opt.onsort&&c.k?h('button',{onclick:()=>opt.onsort(c.k)},c.t+(opt.sort.k===c.k?(opt.sort.d>0?' ↑':' ↓'):'')):c.t)))),h('tbody',{},rows)))}
 const cell=(c,...v)=>h('td',{class:c},...v);
 
@@ -192,8 +211,8 @@ function overview(F){const u=car,t=stats(F),E=u.metric;
  const tile=(a,b,c)=>h('div',{class:'tile'},h('div',{},a),h('div',{},b),h('small',{},c||''));
  const cons=F.filter(f=>f.con).map(f=>({date:f.date,v:f.con,t:f.station})),pr=F.filter(f=>f.price).map(f=>({date:f.date,v:f.price,t:f.station}));
  const best=cons.length?cons.reduce((a,b)=>b.v<a.v?b:a):null;
- const avgCon=E?t.con:cons.length?sum(cons,c=>c.v)/cons.length:null;
- const years=[...new Set(F.map(f=>f.date.getFullYear()))].sort((a,b)=>b-a);
+ const avgCon=consumption(u,F),one=pts=>[{color:'var(--accent)',pts}];
+ const years=yearsOf(F);
  return[h('div',{class:'tiles'},
    tile('Durchschnittsverbrauch',nf(avgCon,2)+' '+u.con,best&&E?`niedrigster: ${nf(best.v,2)} am ${day(best.date)}`:''),
    tile('Gefahren',nf(t.dist)+' '+u.dist,`Kilometerstand ${nf(F.at(-1).odo)}`.replace('Kilometerstand',u.dist==='km'?'Kilometerstand':'Tachostand')),
@@ -201,12 +220,12 @@ function overview(F){const u=car,t=stats(F),E=u.metric;
    tile(`Kosten je 100 ${u.dist}`,eur(t.per100),'nur Kraftstoff'),
    tile('Durchschnittspreis',nf(t.price,3)+` €/${u.vol}`,`${nf(t.fuel,2)} ${u.vol} getankt`)),
   h('div',{class:'charts'},
-   line('Verbrauch',`${u.con} je Tankfüllung, gestrichelt: Durchschnitt ${nf(avgCon,2)}`,cons,avgCon,2,u.con),
-   line('Kraftstoffpreis',`€ je ${u.vol==='l'?'Liter':'Gallone'}, gestrichelt: Durchschnitt ${nf(t.price,3)}`,pr,t.price,3,`€/${u.vol}`),
+   line('Verbrauch',`${u.con} je Tankfüllung, gestrichelt: Durchschnitt ${nf(avgCon,2)}`,one(cons),2,u.con,avgCon),
+   line('Kraftstoffpreis',`€ je ${u.vol==='l'?'Liter':'Gallone'}, gestrichelt: Durchschnitt ${nf(t.price,3)}`,one(pr),3,`€/${u.vol}`,t.price),
    bars('Spritkosten je Monat','€, nach Tankdatum',monthly(F,f=>f.cost),2,'€'),
    bars('Strecke je Monat',`${u.dist}, der jeweils nächsten Tankung zugeordnet`,monthly(F,f=>f.dist),0,u.dist)),
   h('section',{class:'card'},h('h2',{},'Nach Jahren'),table([{t:'Jahr'},{t:'Strecke',n:1},{t:'Getankt',n:1},{t:'Spritkosten',n:1},{t:'Verbrauch',n:1},{t:`€/${u.vol}`,n:1},{t:`€ je 100 ${u.dist}`,n:1}],
-   years.map(y=>{const Y=F.filter(f=>f.date.getFullYear()===y),a=stats(Y),c=Y.filter(f=>f.con);return h('tr',{},cell('',String(y)),cell('n',nf(a.dist)+' '+u.dist),cell('n',nf(a.fuel,2)+' '+u.vol),cell('n',eur(a.cost)),cell('n',nf(E?a.con:c.length?sum(c,f=>f.con)/c.length:null,2)),cell('n',nf(a.price,3)),cell('n',nf(a.per100,2)))})))]}
+   years.map(y=>{const Y=F.filter(f=>f.date.getFullYear()===y),a=stats(Y);return h('tr',{},cell('',String(y)),cell('n',nf(a.dist)+' '+u.dist),cell('n',nf(a.fuel,2)+' '+u.vol),cell('n',eur(a.cost)),cell('n',nf(consumption(u,Y),2)),cell('n',nf(a.price,3)),cell('n',nf(a.per100,2)))})))]}
 
 function fillsView(F){const u=car,holder=h('div'),count=h('span',{class:'note'});
  const cols=[{t:''},{t:'Datum',k:'date'},{t:u.dist==='km'?'km-Stand':'Tachostand',k:'odo',n:1},{t:'Strecke',k:'dist',n:1},{t:u.vol==='l'?'Liter':'Gallonen',k:'fuel',n:1},{t:`€/${u.vol}`,k:'price',n:1},{t:'Betrag',k:'cost',n:1},{t:u.con,k:'con',n:1},{t:'Tankstelle',k:'station'}];
@@ -228,16 +247,43 @@ function stationsView(F){const g=new Map();for(const f of F)(g.get(f.key)||g.set
  return[h('section',{class:'card'},table([{t:'Tankstelle'},{t:'Besuche',n:1},{t:'Getankt',n:1},{t:'Betrag',n:1},{t:`Ø €/${car.vol}`,n:1},{t:'Zuletzt'},{t:'Karte'}],rows))]}
 function costsView(C){return[h('section',{class:'card'},h('h2',{},`Summe ${eur(sum(C,c=>c.cost))}`),table([{t:'Datum'},{t:'Bezeichnung'},{t:'Kategorie'},{t:'Stand',n:1},{t:'Betrag',n:1},{t:'Notiz'}],[...C].sort((a,b)=>b.date-a.date).map(c=>h('tr',{},cell('',day(c.date)),cell('wide',c.title),cell('',c.type),cell('n',c.odo?nf(c.odo):'–'),cell('n',eur(c.cost)),cell('wide',c.notes)))))]}
 
+/* Vergleich: Farben hängen am Fahrzeug, nicht an der Auswahl. Mehr als acht lassen sich nicht unterscheiden. */
+let cmpRange='all';const cmpOff=new Set();
+function compareView(){const order=[...cars].sort((a,b)=>a.name.localeCompare(b.name,'de')||(a.id<b.id?-1:1)),color=u=>{const i=order.indexOf(u);return i<8?`var(--c${i+1})`:null};
+ const label=u=>order.filter(c=>c.name===u.name).length<2?u.name:u.info?`${u.name} (${u.info})`:`${u.name} (${order.filter(c=>c.name===u.name).indexOf(u)+1})`;
+ const swatch=u=>color(u)&&key(color(u)),U=order.filter(u=>!cmpOff.has(u.id)),full=U.filter(u=>u.fills.length);
+ const ends=full.map(u=>[Math.min(...u.fills.map(f=>+f.date)),Math.max(...u.fills.map(f=>+f.date))]),from=Math.max(...ends.map(e=>e[0])),to=Math.min(...ends.map(e=>e[1]));
+ const common=full.length>1&&from<to,last=ends.length?new Date(Math.max(...ends.map(e=>e[1]))):new Date(),years=yearsOf(U.flatMap(u=>[...u.fills,...u.costs]));
+ if(cmpRange==='common'?!common:!['all','12'].includes(cmpRange)&&!years.includes(+cmpRange))cmpRange='all';
+ const ok=x=>cmpRange==='common'?+x.date>=from&&+x.date<=to:inRange(x.date,cmpRange,last);
+ const bar=h('div',{class:'bar',id:'filters'},rangeSelect(cmpRange,[['all','Gesamt'],...(common?[['common',`Gemeinsam: ${day(new Date(from))} bis ${day(new Date(to))}`]]:[]),['12','12 Monate bis zur letzten Tankung'],...years.map(y=>[String(y),String(y)])],v=>cmpRange=v),
+  order.length>2&&h('div',{class:'pick',role:'group','aria-label':'Fahrzeuge im Vergleich'},order.map(u=>h('label',{},h('input',{type:'checkbox',value:u.id,checked:!cmpOff.has(u.id),onchange:e=>{e.target.checked?cmpOff.delete(u.id):cmpOff.add(u.id);render();$('filters').querySelector(`[value="${u.id}"]`).focus()}}),swatch(u),label(u)))));
+ if(!U.length)return[bar,h('p',{},'Wähle mindestens ein Fahrzeug aus.')];
+ const D=U.map(u=>{const F=u.fills.filter(ok);return{u,F,t:stats(F),C:u.costs.filter(ok)}});
+ const row=(t,f)=>h('tr',{},h('th',{scope:'row'},t),D.map(x=>cell('n',x.F.length?f(x):'–')));
+ const unit=u=>u.con+'|'+u.dist,groups=U.map(unit),main=[...new Set(groups)].sort((a,b)=>groups.filter(g=>g===b).length-groups.filter(g=>g===a).length)[0],ref=U.find(u=>unit(u)===main);
+ const drawn=D.filter(x=>unit(x.u)===main&&color(x.u)),missing=D.filter(x=>!drawn.includes(x));
+ const series=val=>drawn.map(({u,F})=>({name:label(u),color:color(u),pts:F.map(f=>({date:f.date,v:val(f)})).filter(p=>p.v!=null&&isFinite(p.v)).sort((a,b)=>a.date-b.date)}));
+ const tbl=table([{t:'Kennzahl'},...U.map(u=>({t:[swatch(u),label(u)],n:1}))],[
+  row('Erste Tankung',x=>day(new Date(Math.min(...x.F.map(f=>+f.date))))),row('Letzte Tankung',x=>day(new Date(Math.max(...x.F.map(f=>+f.date))))),row('Tankvorgänge',x=>nf(x.F.length)),
+  row('Strecke',x=>nf(x.t.dist)+' '+x.u.dist),row('Getankt',x=>nf(x.t.fuel,2)+' '+x.u.vol),row('Durchschnittsverbrauch',x=>nf(consumption(x.u,x.F),2)+' '+x.u.con),
+  row('Spritkosten',x=>eur(x.t.cost)),row('Spritkosten je 100 '+(U.every(u=>u.dist===U[0].dist)?U[0].dist:'km oder Meilen'),x=>eur(x.t.per100)),row('Durchschnittspreis',x=>nf(x.t.price,3)+` €/${x.u.vol}`),
+  D.some(x=>x.C.length)&&h('tr',{},h('th',{scope:'row'},'Weitere Kosten'),D.map(x=>cell('n',x.C.length?eur(sum(x.C,c=>c.cost)):'–')))].filter(Boolean));tbl.firstChild.classList.add('cmp');
+ return[bar,h('section',{class:'card'},tbl),
+  h('div',{class:'charts'},line('Verbrauch',`${ref.con} je Tankfüllung`,series(f=>f.con),2,ref.con),
+   line(`Spritkosten je 100 ${ref.dist}`,'€, zwischen zwei Volltankungen',series(f=>f.seg&&f.seg.cost/f.seg.dist*100),2,'€')),
+  missing.length&&h('p',{},`Nur in der Tabelle, wegen anderer Einheiten oder mehr als acht Fahrzeugen: ${missing.map(x=>label(x.u)).join(', ')}`)].filter(Boolean)}
+
 function render(){observers.forEach(o=>o.disconnect());observers=[];
  $('empty').hidden=!!car;$('tabs').hidden=$('remove').hidden=!car;$('vehicle').hidden=cars.length<2;$('view').replaceChildren();
  $('title').textContent=document.title=car?car.name:'Tankbuch';if(!car){$('sub').textContent='';return}
  $('vehicle').replaceChildren(...cars.map(c=>h('option',{value:c.id,selected:c===car},c.name)));
  const all=car.fills;$('sub').textContent=[car.info,all.length?`${all.length} Tankvorgänge vom ${day(all[0].date)} bis ${day(all.at(-1).date)}`:'Keine Tankvorgänge'].filter(Boolean).join(' · ');
- const tabs=[['over','Übersicht'],['fills','Tankvorgänge'],['stations','Tankstellen'],...(car.costs.length?[['costs','Weitere Kosten']]:[])];if(!tabs.some(t=>t[0]===tab))tab='over';
+ const tabs=[['over','Übersicht'],['fills','Tankvorgänge'],['stations','Tankstellen'],...(car.costs.length?[['costs','Weitere Kosten']]:[]),...(cars.length>1?[['compare','Vergleich']]:[])];if(!tabs.some(t=>t[0]===tab))tab='over';
  $('tabs').replaceChildren(...tabs.map(([k,t])=>h('button',{role:'tab','aria-selected':String(k===tab),onclick:()=>{tab=k;render();$('tabs').querySelector('[aria-selected=true]').focus()}},t)));
- const years=[...new Set([...all,...car.costs].map(f=>f.date.getFullYear()))].sort((a,b)=>b-a);if(!['all','12'].includes(range)&&!years.includes(+range))range='all';
- const sel=h('select',{id:'range',onchange:e=>{range=e.target.value;render();$('range').focus()}},[['all','Gesamt'],['12','12 Monate bis zur letzten Tankung'],...years.map(y=>[String(y),String(y)])].map(([v,t])=>h('option',{value:v,selected:v===range},t)));
- $('view').append(h('div',{class:'bar',id:'filters'},h('label',{for:'range'},'Zeitraum'),sel));
+ if(tab==='compare'){$('title').textContent=document.title='Fahrzeugvergleich';$('sub').textContent=`${cars.length} Fahrzeuge geladen`;$('vehicle').hidden=$('remove').hidden=true;$('view').append(...compareView());return}
+ const years=yearsOf([...all,...car.costs]);if(!['all','12'].includes(range)&&!years.includes(+range))range='all';
+ $('view').append(h('div',{class:'bar',id:'filters'},rangeSelect(range,[['all','Gesamt'],['12','12 Monate bis zur letzten Tankung'],...years.map(y=>[String(y),String(y)])],v=>range=v)));
  const F=all.filter(f=>inRange(f.date)),C=car.costs.filter(c=>inRange(c.date));
  $('view').append(...(tab==='costs'?costsView(C):!F.length?[h('p',{},'In diesem Zeitraum gibt es keine Tankvorgänge.')]:tab==='over'?overview(F):tab==='fills'?fillsView(F):stationsView(F)))}
 
