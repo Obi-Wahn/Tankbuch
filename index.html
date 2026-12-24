@@ -32,7 +32,7 @@ header{background:var(--surface);border-bottom:1px solid var(--grid)}
 .wrap{max-width:1180px;margin:auto;padding:0 24px}
 header .wrap{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding-top:16px;padding-bottom:12px}
 h1{font-size:22px;line-height:1.2;margin:0}h2{font-size:15px;margin:0}
-#sub{color:var(--ink2);font-size:13px;margin:2px 0 0}
+#sub,#version{color:var(--ink2);font-size:13px;margin:2px 0 0}#version{font-size:12px}
 .grow{flex:1 1 220px}
 nav.wrap{display:flex;gap:22px}
 nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 0;color:var(--ink2)}
@@ -79,7 +79,7 @@ body.drag::after{content:"Backup oder Ordner hier ablegen";position:fixed;inset:
 <body>
 <header>
  <div class="wrap">
-  <div class="grow"><h1 id="title">Tankbuch</h1><p id="sub"></p></div>
+  <div class="grow"><h1 id="title">Tankbuch</h1><p id="sub"></p><p id="version">Tankbuch · {{version}}</p></div>
   <select id="vehicle" aria-label="Fahrzeug" hidden></select>
   <button id="remove" hidden>Fahrzeug entfernen</button>
   <div id="design" role="group" aria-label="Farbschema"><button value="light">Hell</button><button value="dark">Dunkel</button><button value="system" title="Folgt der Einstellung von Windows oder Linux">System</button></div>

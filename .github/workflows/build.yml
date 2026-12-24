@@ -45,7 +45,10 @@ jobs:
           go vet .
           go test .
       - name: Bauen
-        run: go build -trimpath -ldflags "$LDFLAGS" -o "$PROGRAM" .
+        run: |
+          # Bei einem Release zeigt das Programm dessen Tag als Version an.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then LDFLAGS="$LDFLAGS -X main.version=$GITHUB_REF_NAME"; fi
+          go build -trimpath -ldflags "$LDFLAGS" -o "$PROGRAM" .
       - name: Programm starten und Seite abrufen
         run: |
           "./$PROGRAM" -no-open -data "$RUNNER_TEMP/daten" > "$RUNNER_TEMP/adresse.txt" &
@@ -56,7 +59,10 @@ jobs:
             sleep 1
           done
           url=$(tr -d '\r\n' < "$RUNNER_TEMP/adresse.txt")
-          curl -fsS --max-time 10 "$url" | grep "<title>"
+          curl -fsS --max-time 10 "$url" > "$RUNNER_TEMP/seite.html"
+          grep "<title>" "$RUNNER_TEMP/seite.html"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then stand="Version ${GITHUB_REF_NAME#v}<"; else stand="Entwicklungsstand ${GITHUB_SHA::7}"; fi
+          grep -F "$stand" "$RUNNER_TEMP/seite.html"
       - name: Packen
         run: |
           case "$ARCHIVE" in
