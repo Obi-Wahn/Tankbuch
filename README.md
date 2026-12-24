@@ -4,6 +4,10 @@ Zeigt Backups der Android-App Fuelio unter Windows und Linux an (64 Bit, Intel/A
 
 Tankbuch ist ein unabhängiges Projekt. Es ist kein Produkt von Sygic und nicht mit Fuelio oder Sygic verbunden. „Fuelio“ wird hier nur genannt, um das lesbare Dateiformat zu beschreiben.
 
+## Herunterladen
+
+Die fertigen Dateien für Windows und Linux liegen unter [Releases](https://github.com/Obi-Wahn/Tankbuch/releases). GitHub baut sie aus dem Quellcode in diesem Repository.
+
 ## Starten
 
 - **Windows:** ZIP entpacken und `Tankbuch.exe` doppelklicken. Das Programm ist nicht signiert, deshalb kann SmartScreen warnen: „Weitere Informationen“, dann „Trotzdem ausführen“.
@@ -27,3 +31,7 @@ Go ab 1.22, keine weiteren Abhängigkeiten:
     go test .
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o tankbuch .
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o Tankbuch.exe .
+
+## Neue Version veröffentlichen
+
+Auf GitHub unter „Releases“ ein neues Release mit einem Tag wie `v1.0.0` anlegen. GitHub testet und baut daraufhin beide Versionen und hängt `Tankbuch-Windows.zip` und `Tankbuch-Linux.tar.gz` nach wenigen Minuten an das Release an.
