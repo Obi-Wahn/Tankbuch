@@ -20,6 +20,7 @@ Danach auf „Backup öffnen“ klicken oder die Datei (ZIP oder CSV) ins Fenste
 - Das Programm startet einen nur auf diesem Rechner erreichbaren Webserver und öffnet ein Fenster von Edge oder Chrome, sonst den Standardbrowser. Es beendet sich etwa 8 Sekunden, nachdem das Fenster geschlossen wurde.
 - Es überträgt keine Daten ins Internet. Nur ein Klick auf einen Kartenlink ruft OpenStreetMap mit den Koordinaten der Tankstelle auf.
 - Geöffnete Backups werden als Kopie gemerkt, je Fahrzeug das zuletzt geöffnete: unter Windows in `%AppData%\tankbuch`, unter Linux in `~/.config/tankbuch`.
+- Oben im Fenster lässt sich zwischen hellem und dunklem Farbschema umschalten. „System“ folgt der Einstellung des Betriebssystems. Die Auswahl gilt auch beim nächsten Start.
 - Der Durchschnittsverbrauch ist Gesamtmenge durch Gesamtstrecke zwischen Volltankungen, nicht der Mittelwert der Einzelwerte.
 - Beträge werden immer in Euro angezeigt, weil das Backup keine Währung enthält.
 - Fahrzeuge mit zwei Tanks (z. B. Benzin und Autogas) werden nicht getrennt ausgewertet.

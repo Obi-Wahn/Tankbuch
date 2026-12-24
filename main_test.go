@@ -60,6 +60,38 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+func TestDesign(t *testing.T) {
+	dir := t.TempDir()
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		// Jedes Mal ein neuer Handler, wie nach einem Neustart.
+		h := handler("tok", "127.0.0.1:1", store{dir}, func() {}, func() {})
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:1"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	page := func(want string) {
+		t.Helper()
+		if !strings.Contains(do("GET", "/tok/", "").Body.String(), `<html lang="de" data-design="`+want+`">`) {
+			t.Errorf("Seite kommt nicht mit Farbschema %q", want)
+		}
+	}
+	page("system")
+	for _, d := range []string{"dark", "light", "system", "dark"} {
+		if w := do("PUT", "/tok/design", d); w.Code != 200 {
+			t.Fatalf("%s: %d", d, w.Code)
+		}
+		page(d)
+	}
+	for _, bad := range []string{"", "blau", `"><script>`, strings.Repeat("x", 100)} {
+		if w := do("PUT", "/tok/design", bad); w.Code != 400 {
+			t.Errorf("%q: %d statt 400", bad, w.Code)
+		}
+	}
+	page("dark")
+}
+
 func TestPresence(t *testing.T) {
 	quit := make(chan bool, 1)
 	enter, leave := newPresence(time.Hour, 20*time.Millisecond, func() { quit <- true })

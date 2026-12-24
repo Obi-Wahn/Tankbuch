@@ -1,21 +1,30 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-design="system">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tankbuch</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23257de0'/%3E%3Cpath d='M16 6c4 5.500 6.500 8.700 6.500 12.200a6.500 6.500 0 0 1-13 0C9.500 14.700 12 11.500 16 6z' fill='white'/%3E%3C/svg%3E">
+<script>
+/* Vor dem ersten Zeichnen setzen, damit das Fenster nicht kurz in der falschen Farbe erscheint.
+   data-design ist die Auswahl (vom Programm eingesetzt), data-theme das sichtbare Farbschema. */
+const darkOS=matchMedia('(prefers-color-scheme:dark)');
+function applyDesign(d){const r=document.documentElement;if(d)r.dataset.design=d;d=r.dataset.design;r.dataset.theme=d==='system'?(darkOS.matches?'dark':'light'):d}
+applyDesign();darkOS.addEventListener('change',()=>applyDesign());
+</script>
 <style>
-:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--accent:#257de0;--link:#1b64be;--wash:#f1f5fa;--err:#b32425}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--accent:#338ced;--link:#6aabf1;--wash:#222932;--err:#f08a8a}}
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--accent:#257de0;--link:#1b64be;--wash:#f1f5fa;--err:#b32425;--button:#1b64be}
+:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--accent:#338ced;--link:#6aabf1;--wash:#222932;--err:#f08a8a;--button:#2370cd}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 button,select,input{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:6px 11px}
 button{cursor:pointer}button:hover{background:var(--wash)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button.primary{background:var(--link);border-color:var(--link);color:#fff}
-@media(prefers-color-scheme:dark){button.primary{background:#2370cd;border-color:#2370cd}}
+button.primary{background:var(--button);border-color:var(--button);color:#fff}
+#design{display:flex}#design button{border-radius:0;margin-left:-1px;color:var(--ink2)}
+#design button:first-child{border-radius:6px 0 0 6px;margin-left:0}#design button:last-child{border-radius:0 6px 6px 0}
+#design button[aria-pressed=true]{position:relative;background:var(--wash);border-color:var(--accent);color:var(--ink)}#design button:focus-visible{position:relative;z-index:1}
 a{color:var(--link)}
 header{background:var(--surface);border-bottom:1px solid var(--grid)}
 .wrap{max-width:1180px;margin:auto;padding:0 24px}
@@ -63,6 +72,7 @@ body.drag::after{content:"Backup hier ablegen";position:fixed;inset:14px;display
   <div class="grow"><h1 id="title">Tankbuch</h1><p id="sub"></p></div>
   <select id="vehicle" aria-label="Fahrzeug" hidden></select>
   <button id="remove" hidden>Fahrzeug entfernen</button>
+  <div id="design" role="group" aria-label="Farbschema"><button value="light">Hell</button><button value="dark">Dunkel</button><button value="system" title="Folgt der Einstellung von Windows oder Linux">System</button></div>
   <button id="open" class="primary">Backup öffnen</button>
   <input type="file" id="file" accept=".zip,.csv" multiple hidden>
  </div>
@@ -243,6 +253,9 @@ $('msg').lastElementChild.onclick=()=>error('');
 $('open').onclick=()=>$('file').click();$('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};
 $('vehicle').onchange=e=>{car=cars.find(c=>c.id===e.target.value);range='all';query='';render()};
 $('remove').onclick=async()=>{if(!confirm(`„${car.name}“ aus Tankbuch entfernen? Deine Backup-Datei bleibt erhalten.`))return;try{await api('DELETE','backups/'+car.id);await refresh()}catch(e){error(e.message)}};
+function showDesign(){for(const b of $('design').children)b.setAttribute('aria-pressed',b.value===document.documentElement.dataset.design)}
+$('design').onclick=async e=>{const d=e.target.value;if(!d)return;applyDesign(d);showDesign();try{await api('PUT','design',d)}catch(e){error(e.message)}};
+showDesign();
 let depth=0;const hasFiles=e=>e.dataTransfer?.types.includes('Files');
 addEventListener('dragenter',e=>{if(hasFiles(e)){depth++;document.body.classList.add('drag')}});
 addEventListener('dragleave',e=>{if(hasFiles(e)&&--depth<=0){depth=0;document.body.classList.remove('drag')}});

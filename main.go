@@ -169,6 +169,25 @@ func (s store) list() []backup {
 	return out
 }
 
+// Das Farbschema liegt beim Programm statt im Browser, weil sich dessen
+// Speicher nach der Adresse richtet und die bei jedem Start wechselt.
+func (s store) design() string {
+	b, _ := os.ReadFile(filepath.Join(s.dir, "design"))
+	if d := string(b); validDesign(d) {
+		return d
+	}
+	return "system"
+}
+
+func (s store) setDesign(d string) error {
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(s.dir, "design"), []byte(d), 0o600)
+}
+
+func validDesign(d string) bool { return d == "light" || d == "dark" || d == "system" }
+
 // presence beendet das Programm, sobald kein Fenster mehr offen ist.
 type presence struct {
 	mu    sync.Mutex
@@ -199,7 +218,7 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 	mux.HandleFunc("GET "+base+"{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'")
-		w.Write(indexHTML)
+		w.Write(bytes.Replace(indexHTML, []byte(`data-design="system"`), []byte(`data-design="`+s.design()+`"`), 1))
 	})
 	mux.HandleFunc("GET "+base+"backups", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.list())
@@ -224,6 +243,18 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 			return
 		}
 		if err := os.Remove(filepath.Join(s.dir, id+".csv")); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("PUT "+base+"design", func(w http.ResponseWriter, r *http.Request) {
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16))
+		if err != nil || !validDesign(string(b)) {
+			writeJSON(w, 400, map[string]string{"error": "Unbekanntes Farbschema."})
+			return
+		}
+		if err := s.setDesign(string(b)); err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
