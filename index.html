@@ -52,6 +52,9 @@ td.exp{width:28px;padding-right:0}td.exp button{border:0;background:none;padding
 tr.detail td{white-space:normal;background:var(--wash);padding:4px 20px 14px 38px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 18px;margin:0}dt{color:var(--ink2)}dd{margin:0;overflow-wrap:anywhere}
 #empty{max-width:520px;margin:12vh auto;text-align:center}#empty p{color:var(--ink2)}
+dialog{max-width:600px;width:calc(100% - 28px);background:var(--surface);color:var(--ink);border:1px solid var(--grid);border-radius:10px;padding:20px 22px}dialog::backdrop{background:#0007}
+dialog p,dialog li{font-size:14px}dialog ol{padding-left:22px}dialog li{margin-bottom:7px}dialog .bar{margin:18px 0 0;justify-content:flex-end}
+#driveErr{color:var(--err)}
 #msg{background:var(--surface);border:1px solid var(--err);border-radius:8px;padding:10px 14px;margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
 body.drag::after{content:"Backup hier ablegen";position:fixed;inset:14px;display:grid;place-items:center;font-size:24px;font-weight:600;background:color-mix(in srgb,var(--surface) 90%,transparent);border:2px dashed var(--accent);border-radius:12px;z-index:9}
 @media(max-width:820px){.charts{grid-template-columns:minmax(0,1fr)}.wrap{padding:0 14px}.bar .note{margin-left:0}}
@@ -63,6 +66,7 @@ body.drag::after{content:"Backup hier ablegen";position:fixed;inset:14px;display
   <div class="grow"><h1 id="title">Tankbuch</h1><p id="sub"></p></div>
   <select id="vehicle" aria-label="Fahrzeug" hidden></select>
   <button id="remove" hidden>Fahrzeug entfernen</button>
+  <button id="drive">Aus Google Drive</button>
   <button id="open" class="primary">Backup öffnen</button>
   <input type="file" id="file" accept=".zip,.csv" multiple hidden>
  </div>
@@ -70,9 +74,30 @@ body.drag::after{content:"Backup hier ablegen";position:fixed;inset:14px;display
 </header>
 <main class="wrap">
  <div id="msg" role="alert" hidden><span></span><button>Schließen</button></div>
- <div id="empty" hidden><h1>Noch kein Backup geladen</h1><p>Öffne die ZIP- oder CSV-Datei aus Fuelio oder zieh sie in dieses Fenster. Tankbuch merkt sich das Backup und zeigt es beim nächsten Start wieder an.</p></div>
+ <div id="empty" hidden><h1>Noch kein Backup geladen</h1><p>Öffne die ZIP- oder CSV-Datei aus Fuelio oder zieh sie in dieses Fenster. Liegt das Backup in Google Drive, klick auf „Aus Google Drive“. Tankbuch merkt sich das Backup und zeigt es beim nächsten Start wieder an.</p></div>
  <div id="view"></div>
 </main>
+<dialog id="driveBox" aria-labelledby="driveTitle">
+ <h2 id="driveTitle">Aus Google Drive importieren</h2>
+ <div id="driveSetup">
+  <p>Dafür brauchst du einmalig einen eigenen, kostenlosen Zugang bei Google:</p>
+  <ol>
+   <li>In der <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud Console</a> ein Projekt anlegen, zum Beispiel „Tankbuch“. In allen folgenden Schritten muss oben dieses Projekt ausgewählt sein.</li>
+   <li>Die <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API</a> und die <a href="https://console.cloud.google.com/apis/library/picker.googleapis.com" target="_blank" rel="noreferrer">Google Picker API</a> aktivieren.</li>
+   <li>Die <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer">Google Auth Platform</a> einrichten: App-Name und E-Mail-Adresse eintragen, als Zielgruppe „Extern“ wählen.</li>
+   <li>Unter <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">Zielgruppe</a> dein eigenes Google-Konto als Testnutzer hinzufügen.</li>
+   <li>Unter <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Clients</a> einen Client vom Typ „Desktop-App“ erstellen und die JSON-Datei herunterladen.</li>
+   <li>Diese JSON-Datei hier auswählen. Sie bleibt auf diesem Rechner.</li>
+  </ol>
+ </div>
+ <div id="driveReady">
+  <p>Google öffnet sich in einem neuen Tab. Melde dich an und wähle dort die Backups aus. Fuelio legt sie in Google Drive unter „Android/Fuelio/backup-csv“ ab.</p>
+  <p>Tankbuch kann nur die ausgewählten Dateien lesen. Die Anmeldung wird nicht gespeichert.</p>
+ </div>
+ <p id="driveErr" role="alert"></p>
+ <div class="bar"><button id="driveForget">Zugang entfernen</button><button id="driveClose">Abbrechen</button><button id="driveKey" class="primary">Zugangsdatei auswählen</button><button id="driveGo" class="primary">Weiter zu Google</button></div>
+ <input type="file" id="driveFile" accept=".json" hidden>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -248,7 +273,17 @@ addEventListener('dragenter',e=>{if(hasFiles(e)){depth++;document.body.classList
 addEventListener('dragleave',e=>{if(hasFiles(e)&&--depth<=0){depth=0;document.body.classList.remove('drag')}});
 addEventListener('dragover',e=>{if(hasFiles(e))e.preventDefault()});
 addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove('drag');upload([...e.dataTransfer.files])});
-new EventSource('alive');
+
+/* ---------- Google Drive ---------- */
+function driveState(ready){$('driveSetup').hidden=$('driveKey').hidden=ready;$('driveReady').hidden=$('driveGo').hidden=$('driveForget').hidden=!ready;$('driveErr').textContent=''}
+async function driveCall(m,body){try{driveState((await api(m,'drive/client',body)).ready);return true}catch(e){$('driveErr').textContent=e.message}}
+$('drive').onclick=async()=>{error('');try{driveState((await api('GET','drive/client')).ready);$('driveBox').showModal()}catch(e){error(e.message)}};
+$('driveClose').onclick=()=>$('driveBox').close();
+$('driveKey').onclick=()=>$('driveFile').click();
+$('driveFile').onchange=e=>{const f=e.target.files[0];if(f)driveCall('POST',f);e.target.value=''};
+$('driveForget').onclick=()=>driveCall('DELETE');
+$('driveGo').onclick=()=>{$('driveBox').close();open('drive/start','_blank','noopener')};
+new EventSource('alive').addEventListener('drive',async e=>{const r=JSON.parse(e.data);try{if(r.ids.length)await refresh(r.ids[0]);error(r.error)}catch(x){error(x.message)}});
 refresh().catch(e=>error(e.message));
 </script>
 </body>

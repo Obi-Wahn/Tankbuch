@@ -7,6 +7,10 @@
 # Fuelio-Backups enthalten persönliche Tankdaten
 *.csv
 
+# Zugangsdateien von Google
+client_secret*.json
+google-client.json
+
 # Editoren
 .vscode/
 .idea/

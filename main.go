@@ -188,14 +188,16 @@ func newPresence(first, grace time.Duration, quit func()) (enter, leave func()) 
 		}
 }
 
-func handler(token, host string, s store, enter, leave func()) http.Handler {
-	writeJSON := func(w http.ResponseWriter, code int, v any) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(v)
-	}
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func handler(token, host string, s store, d *drive, enter, leave func()) http.Handler {
 	mux := http.NewServeMux()
 	base := "/" + token + "/"
+	d.routes(mux, base, host)
 	mux.HandleFunc("GET "+base+"{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'")
@@ -230,12 +232,23 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET "+base+"alive", func(w http.ResponseWriter, r *http.Request) {
+		results, unsubscribe := d.subscribe()
+		defer unsubscribe()
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, ": ok\n\n")
 		w.(http.Flusher).Flush()
 		enter()
 		defer leave()
-		<-r.Context().Done()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case res := <-results:
+				b, _ := json.Marshal(res)
+				fmt.Fprintf(w, "event: drive\ndata: %s\n\n", b)
+				w.(http.Flusher).Flush()
+			}
+		}
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host {
@@ -288,5 +301,5 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Bitte die Adresse oben von Hand im Browser öffnen:", err)
 		}
 	}
-	fail(http.Serve(ln, handler(token, ln.Addr().String(), s, enter, leave)))
+	fail(http.Serve(ln, handler(token, ln.Addr().String(), s, newDrive(s), enter, leave)))
 }

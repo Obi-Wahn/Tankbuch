@@ -35,7 +35,8 @@ func TestStore(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	h := handler("tok", "127.0.0.1:1", store{t.TempDir()}, func() {}, func() {})
+	s := store{t.TempDir()}
+	h := handler("tok", "127.0.0.1:1", s, newDrive(s), func() {}, func() {})
 	do := func(method, host, path, body string) int {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Host = host
@@ -49,7 +50,7 @@ func TestHandler(t *testing.T) {
 	}{
 		{"GET", "127.0.0.1:1", "/tok/", "", 200},
 		{"GET", "evil.example", "/tok/", "", 403},
-		{"GET", "127.0.0.1:1", "/", "", 404},
+		{"GET", "127.0.0.1:1", "/", "", 400},
 		{"POST", "127.0.0.1:1", "/tok/backups", demo, 200},
 		{"POST", "127.0.0.1:1", "/tok/backups", "x", 400},
 		{"DELETE", "127.0.0.1:1", "/tok/backups/nope", "", http.StatusNotFound},
