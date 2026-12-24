@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,18 +20,103 @@ func TestStore(t *testing.T) {
 	f, _ := zw.Create("vehicle-1-sync.csv")
 	f.Write([]byte("\xef\xbb\xbf" + demo))
 	zw.Close()
-	a, err := s.add(buf.Bytes())
+	a, err := s.add(buf.Bytes(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.add([]byte(demo))
+	b, err := s.add([]byte(demo), false)
 	if err != nil || a[0] != b[0] || len(s.list()) != 1 {
 		t.Fatal("dasselbe Fahrzeug muss ersetzt werden", err)
 	}
 	for _, bad := range []string{"", "hallo", "PK\x03\x04kaputt", "a,b\n1,2\n"} {
-		if _, err := s.add([]byte(bad)); err == nil {
+		if _, err := s.add([]byte(bad), false); err == nil {
 			t.Errorf("%q hätte abgelehnt werden müssen", bad)
 		}
+	}
+}
+
+func TestKeepNewer(t *testing.T) {
+	csv := func(day, updated string) string {
+		return "\"## Vehicle\"\n\"Name\",\"guid\",\"lastupdated\"\n\"Demo\",\"abc\",\"5\"\n\"## Log\"\n\"Data\",\"Odo (km)\",\"lastupdated\"\n\"" + day + "\",\"100\",\"" + updated + "\"\n"
+	}
+	for _, c := range []struct {
+		name, first, second string
+		replaced            bool
+	}{
+		{"neuer", csv("2024-01-01", "10"), csv("2024-02-01", "20"), true},
+		{"älter", csv("2024-02-01", "20"), csv("2024-01-01", "10"), false},
+		{"Zahl statt Text vergleichen", csv("2024-01-01", "9"), csv("2024-01-01", "10"), true},
+		{"alter Eintrag später geändert", csv("2024-02-01", "10"), csv("2024-01-01", "20"), true},
+		{"gleich alt", csv("2024-01-01", "10"), csv("2024-01-01", "10") + "\n", true},
+		{"ohne Änderungszeiten, älter", csv("2024-02-01", ""), csv("2024-01-01", ""), false},
+	} {
+		h := handler("tok", "127.0.0.1:1", store{t.TempDir()}, func() {}, func() {})
+		do := func(method, path, body string) string {
+			r := httptest.NewRequest(method, path, strings.NewReader(body))
+			r.Host = "127.0.0.1:1"
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != 200 {
+				t.Fatalf("%s: %s %s: %d", c.name, method, path, w.Code)
+			}
+			return w.Body.String()
+		}
+		stored := func() string {
+			var l []backup
+			if err := json.Unmarshal([]byte(do("GET", "/tok/backups", "")), &l); err != nil || len(l) != 1 {
+				t.Fatalf("%s: %d Fahrzeuge statt 1, %v", c.name, len(l), err)
+			}
+			return l[0].CSV
+		}
+		do("POST", "/tok/backups?newer", c.first)
+		do("POST", "/tok/backups?newer", c.second)
+		if got := stored() == c.second; got != c.replaced {
+			t.Errorf("%s: ersetzt=%v, erwartet %v", c.name, got, c.replaced)
+		}
+		// Eine einzeln geöffnete Datei gilt immer.
+		do("POST", "/tok/backups", c.first)
+		if stored() != c.first {
+			t.Errorf("%s: einzeln geöffnete Datei wurde nicht übernommen", c.name)
+		}
+	}
+}
+
+func TestPictures(t *testing.T) {
+	h := handler("tok", "127.0.0.1:1", store{t.TempDir()}, func() {}, func() {})
+	do := func(method, path, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:1"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: %d statt %d", method, path, w.Code, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	car := func(guid, picture string) string {
+		b := strings.Replace(demo, "abc", guid, 1) + "\"## Pictures\"\n\"Filename\",\"Type\"\n\"" + picture + "\",\"1\"\n"
+		var got struct{ IDs []string }
+		json.Unmarshal([]byte(do("POST", "/tok/backups", b, 200)), &got)
+		return got.IDs[0]
+	}
+	a := car("a", "a.jpg")
+	car("b", "b.JPG")
+	if got := do("GET", "/tok/pictures", "", 200); got != "[]" {
+		t.Errorf("Fotos am Anfang: %s", got)
+	}
+	do("PUT", "/tok/pictures/a.jpg", "Bild A", 200)
+	do("PUT", "/tok/pictures/b.JPG", "Bild B", 200)
+	if got := do("GET", "/tok/pictures/a.jpg", "", 200); got != "Bild A" {
+		t.Errorf("Foto kommt verändert zurück: %q", got)
+	}
+	for _, bad := range []string{"x.html", ".jpg", "..%2Fx.jpg", "..%5Cx.jpg", "C:x.jpg"} {
+		do("PUT", "/tok/pictures/"+bad, "x", 400)
+		do("GET", "/tok/pictures/"+bad, "", 404)
+	}
+	do("DELETE", "/tok/backups/"+a, "", 200)
+	if got := do("GET", "/tok/pictures", "", 200); got != `["b.JPG"]` {
+		t.Errorf("nach dem Entfernen darf nur das Foto des anderen Fahrzeugs bleiben: %s", got)
 	}
 }
 

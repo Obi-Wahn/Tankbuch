@@ -20,7 +20,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +40,9 @@ type backup struct {
 }
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// Nur einfache Dateinamen mit Bildendung, damit kein Pfad aus dem Ordner führt.
+var picturePattern = regexp.MustCompile(`(?i)^[a-z0-9_][a-z0-9_.-]{0,199}\.(jpe?g|png|webp)$`)
 
 // extract liefert alle Fuelio-CSVs aus einer ZIP- oder CSV-Datei.
 func extract(data []byte) ([][]byte, error) {
@@ -127,9 +132,55 @@ func vehicleID(b []byte) (string, error) {
 	return hex.EncodeToString(sum[:8]), nil
 }
 
+// stand sagt, wie aktuell ein Backup ist: die jüngste Änderung laut Fuelio und
+// das Datum der letzten Tankung für ältere Backups ohne Änderungszeiten.
+type stand struct {
+	updated int64
+	filled  string
+}
+
+func (a stand) before(b stand) bool {
+	if a.updated != b.updated {
+		return a.updated < b.updated
+	}
+	return a.filled < b.filled
+}
+
+func standOf(b []byte) (st stand) {
+	r := csv.NewReader(bytes.NewReader(b))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	section, col := "", -1
+	head := false
+	for {
+		rec, err := r.Read()
+		if err != nil {
+			return st
+		}
+		if strings.HasPrefix(rec[0], "## ") {
+			section, col, head = strings.TrimSpace(rec[0][3:]), -1, true
+			continue
+		}
+		if head {
+			col, head = slices.Index(rec, "lastupdated"), false
+			continue
+		}
+		if col >= 0 && col < len(rec) {
+			if n, err := strconv.ParseInt(rec[col], 10, 64); err == nil {
+				st.updated = max(st.updated, n)
+			}
+		}
+		if section == "Log" {
+			st.filled = max(st.filled, rec[0])
+		}
+	}
+}
+
 type store struct{ dir string }
 
-func (s store) add(data []byte) ([]string, error) {
+// add merkt sich die Backups aus data. Mit keepNewer bleibt ein schon
+// gemerktes Backup desselben Fahrzeugs erhalten, wenn es aktueller ist.
+func (s store) add(data []byte, keepNewer bool) ([]string, error) {
 	files, err := extract(data)
 	if err != nil {
 		return nil, err
@@ -141,6 +192,12 @@ func (s store) add(data []byte) ([]string, error) {
 	for _, b := range files {
 		id, _ := vehicleID(b)
 		p := filepath.Join(s.dir, id+".csv")
+		if keepNewer {
+			if old, err := os.ReadFile(p); err == nil && standOf(b).before(standOf(old)) {
+				ids = append(ids, id)
+				continue
+			}
+		}
 		if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
 			return nil, err
 		}
@@ -167,6 +224,46 @@ func (s store) list() []backup {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Saved > out[j].Saved })
 	return out
+}
+
+func (s store) pictureDir() string { return filepath.Join(s.dir, "pictures") }
+
+func (s store) pictures() []string {
+	out := []string{}
+	files, _ := os.ReadDir(s.pictureDir())
+	for _, f := range files {
+		if picturePattern.MatchString(f.Name()) {
+			out = append(out, f.Name())
+		}
+	}
+	return out
+}
+
+func (s store) addPicture(name string, data []byte) error {
+	if err := os.MkdirAll(s.pictureDir(), 0o700); err != nil {
+		return err
+	}
+	p := filepath.Join(s.pictureDir(), name)
+	if err := os.WriteFile(p+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(p+".tmp", p)
+}
+
+// remove löscht ein Fahrzeug und die Fotos, die danach kein Backup mehr nennt.
+func (s store) remove(id string) error {
+	if err := os.Remove(filepath.Join(s.dir, id+".csv")); err != nil {
+		return err
+	}
+	left := s.list()
+	for _, name := range s.pictures() {
+		if !slices.ContainsFunc(left, func(b backup) bool { return strings.Contains(b.CSV, name) }) {
+			if err := os.Remove(filepath.Join(s.pictureDir(), name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Das Farbschema liegt beim Programm statt im Browser, weil sich dessen
@@ -207,6 +304,16 @@ func newPresence(first, grace time.Duration, quit func()) (enter, leave func()) 
 		}
 }
 
+func pictureType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	}
+	return "image/jpeg"
+}
+
 func handler(token, host string, s store, enter, leave func()) http.Handler {
 	writeJSON := func(w http.ResponseWriter, code int, v any) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -217,7 +324,7 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 	base := "/" + token + "/"
 	mux.HandleFunc("GET "+base+"{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
 		w.Write(bytes.Replace(indexHTML, []byte(`data-design="system"`), []byte(`data-design="`+s.design()+`"`), 1))
 	})
 	mux.HandleFunc("GET "+base+"backups", func(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +336,7 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 			writeJSON(w, 413, map[string]string{"error": "Die Datei ist zu groß oder nicht lesbar."})
 			return
 		}
-		ids, err := s.add(data)
+		ids, err := s.add(data, r.URL.Query().Has("newer"))
 		if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
@@ -242,7 +349,41 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if err := os.Remove(filepath.Join(s.dir, id+".csv")); err != nil {
+		if err := s.remove(id); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("GET "+base+"pictures", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.pictures())
+	})
+	mux.HandleFunc("GET "+base+"pictures/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		b, err := []byte(nil), os.ErrNotExist
+		if picturePattern.MatchString(name) {
+			b, err = os.ReadFile(filepath.Join(s.pictureDir(), name))
+		}
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", pictureType(name))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Write(b)
+	})
+	mux.HandleFunc("PUT "+base+"pictures/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !picturePattern.MatchString(name) {
+			writeJSON(w, 400, map[string]string{"error": "Das ist kein lesbares Foto."})
+			return
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSize))
+		if err != nil {
+			writeJSON(w, 413, map[string]string{"error": "Das Foto ist zu groß oder nicht lesbar."})
+			return
+		}
+		if err := s.addPicture(name, data); err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
@@ -298,7 +439,7 @@ func main() {
 	for _, p := range flag.Args() {
 		b, err := os.ReadFile(p)
 		if err == nil {
-			_, err = s.add(b)
+			_, err = s.add(b, false)
 		}
 		if err != nil {
 			fail(fmt.Errorf("%s: %w", p, err))
