@@ -15,7 +15,7 @@ Die fertigen Dateien für Windows und Linux liegen unter [Releases](https://gith
 
 Danach auf „Backup öffnen“ klicken oder die Datei (ZIP oder CSV) ins Fenster ziehen. Man kann sie auch beim Start angeben: `tankbuch backup.zip`.
 
-„Ordner öffnen“ lädt alle Fahrzeuge auf einmal, zum Beispiel aus dem Sync-Ordner, den Fuelio in Google Drive anlegt. Kommt der Ordner als ZIP von Google, muss er vorher entpackt werden. Tankbuch durchsucht auch Unterordner und nimmt je Fahrzeug den neuesten Stand. Wähle am besten den ganzen Ordner „Fuelio“: Dann erscheinen auch die Fotos aus „Pictures“ in den Details der Tankvorgänge. Tankbuch merkt sich davon eine Kopie, bis das Fahrzeug entfernt wird. Der Browser fragt dabei, ob die Dateien „hochgeladen“ werden sollen. Gemeint ist nur die Übergabe an Tankbuch auf demselben Rechner.
+„Ordner öffnen“ lädt alle Fahrzeuge auf einmal, zum Beispiel aus dem Sync-Ordner, den Fuelio in Google Drive anlegt. Kommt der Ordner als ZIP von Google, muss er vorher entpackt werden. Tankbuch durchsucht auch Unterordner und nimmt je Fahrzeug den neuesten Stand. Wähle am besten den ganzen Ordner „Fuelio“: Dann erscheinen auch die Fotos aus „Pictures“ in den Details der Tankvorgänge. Tankbuch merkt sich davon eine Kopie, bis das Fahrzeug entfernt wird. Steht ein Foto im Backup erkennbar bei der falschen Tankung, ordnet Tankbuch es nach der Aufnahmezeit zu und weist darauf hin. Der Browser fragt dabei, ob die Dateien „hochgeladen“ werden sollen. Gemeint ist nur die Übergabe an Tankbuch auf demselben Rechner.
 
 ## Gut zu wissen
 

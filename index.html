@@ -68,6 +68,7 @@ td.exp{width:28px;padding-right:0}td.exp button{border:0;background:none;padding
 tr.detail td{white-space:normal;background:var(--wash);padding:4px 20px 14px 38px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 18px;margin:0}dt{color:var(--ink2)}dd{margin:0;overflow-wrap:anywhere}
 .photos{display:flex;flex-wrap:wrap;gap:8px}.photos img{display:block;height:180px;max-width:100%;border-radius:6px;border:1px solid var(--grid)}
+.photos figure{margin:0}.photos figcaption{max-width:240px;margin-top:3px;color:var(--ink2);font-size:12.5px}
 .tag{margin-left:8px;padding:0 6px;border:1px solid var(--axis);border-radius:4px;color:var(--ink2);font-size:12px}
 #empty{max-width:520px;margin:12vh auto;text-align:center}#empty p{color:var(--ink2)}
 #msg.info{border-color:var(--accent)}
@@ -147,6 +148,15 @@ function load(b){const x=sections(b.csv),v=x.Vehicle.rows[0]||{},L=x.Log;
  const types=Object.fromEntries((x.CostCategories?.rows||[]).map(c=>[c.CostTypeID,c.Name]));
  const costs=(x.Costs?.rows||[]).filter(c=>c.isTemplate!=='1').map(c=>({date:date(c.Date),title:c.CostTitle,type:types[c.CostTypeID]||'',odo:num(c.Odo),notes:c.Notes,cost:(num(c.Cost)||0)*(c.isIncome==='1'?-1:1)})).filter(c=>c.date);
  return{id:b.id,name:v.Name||'Fahrzeug',info:[[v.Make,v.Model,v.Year].filter(Boolean).join(' '),v.Plate].filter(Boolean).join(', '),fills,costs,dist,vol,con,metric}}
+
+/* Fuelio ordnet Fotos manchmal dem falschen Tankvorgang zu, sogar dem eines anderen Fahrzeugs. Der Dateiname nennt die Aufnahmezeit.
+   Liegt sie über 60 Tage neben der Tankung, wandert das Foto zu dem einen Tankvorgang ohne Foto, der höchstens einen Tag davor war.
+   Gibt es den nicht eindeutig, bleibt die Zuordnung: Man kann auch eine alte Tankung nachträglich fotografieren. */
+const DAY=864e5,shot=p=>{const m=/_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)\d\d_/.exec(p);return m&&new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5])};
+const farOff=(p,f)=>{const t=shot(p);return t&&Math.abs(t-f.date)>60*DAY?t:null};
+function movePhotos(cars){const all=cars.flatMap(c=>c.fills.map(f=>({c,f}))),free=all.filter(x=>!x.f.pics.length),moves=[];
+ for(const{c,f}of all)for(const p of f.pics){const t=farOff(p,f),to=t?free.filter(x=>t-x.f.date>-DAY/4&&t-x.f.date<DAY):[];if(to.length===1)moves.push({p,c,f,to:to[0].f})}
+ for(const{p,c,f,to}of moves){f.pics=f.pics.filter(q=>q!==p);to.pics=[...to.pics,p];(to.moved??={})[p]=`Nach der Aufnahmezeit zugeordnet. Im Backup steht das Foto bei ${c.name}, ${day(f.date)}.`}}
 
 const sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
 function stats(F){const g=F.filter(f=>f.seg),d=F.filter(f=>f.dist>0&&f.cost!=null),p=F.filter(f=>f.price&&f.fuel);
@@ -242,7 +252,7 @@ function fillsView(F){const u=car,holder=h('div'),count=h('span',{class:'note'})
    const tr=h('tr',{class:'row',onclick:e=>{if(e.target.closest('a'))return;const on=!tr.classList.contains('open');tr.classList.toggle('open',on);b.textContent=on?'▾':'▸';b.setAttribute('aria-expanded',on);if(on)tr.after(detail(f));else tr.nextSibling.remove()}},
     cell('exp',b),cell('',day(f.date)),cell('n',nf(f.odo)),cell('n',nf(f.dist)),cell('n',nf(f.fuel,2)),cell('n',nf(f.price,3)),cell('n',eur(f.cost)),cell('n',nf(f.con,2)),cell('wide',f.station,!f.full&&' (Teiltankung)',f.pics.some(p=>photos.has(p))&&h('span',{class:'tag'},'Foto'),f.notes&&h('div',{style:'color:var(--ink2);font-size:13px'},f.notes)));return[tr]});
   holder.replaceChildren(rows.length?table(cols,rows,{sort,onsort:k=>{sort={k,d:sort.k===k?-sort.d:k==='station'?1:-1};draw()}}):h('p',{},'Keine Treffer. Ändere den Suchbegriff oder den Zeitraum.'))};
- const detail=f=>{const items=[['Zeitpunkt',day(f.date)+', '+f.date.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr'],['Eintrag in Fuelio',f.city],['Kraftstoff',FUEL[f.type]||(f.type&&f.type!=='0'?'Fuelio-Code '+f.type:'')],['Füllung',f.full?'voll':'Teiltankung'],['Hinweis',f.missed&&'Davor wurde eine Tankung ausgelassen'],['Notiz',f.notes],['Wetter',f.weather],['Ort',f.lat&&osm(f)],['Foto',f.pics.length&&h('div',{class:'photos'},f.pics.map(p=>photos.has(p)?h('a',{href:photoURL(p),target:'_blank',title:'In voller Größe öffnen'},h('img',{src:photoURL(p),alt:`Foto zum ${day(f.date)}`})):h('span',{},p+' (nicht geladen, liegt im Fuelio-Ordner unter „Pictures“)')))]];
+ const detail=f=>{const items=[['Zeitpunkt',day(f.date)+', '+f.date.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr'],['Eintrag in Fuelio',f.city],['Kraftstoff',FUEL[f.type]||(f.type&&f.type!=='0'?'Fuelio-Code '+f.type:'')],['Füllung',f.full?'voll':'Teiltankung'],['Hinweis',f.missed&&'Davor wurde eine Tankung ausgelassen'],['Notiz',f.notes],['Wetter',f.weather],['Ort',f.lat&&osm(f)],['Foto',f.pics.length&&h('div',{class:'photos'},f.pics.map(p=>photos.has(p)?h('figure',{},h('a',{href:photoURL(p),target:'_blank',title:'In voller Größe öffnen'},h('img',{src:photoURL(p),alt:`Foto zum ${day(f.date)}`})),(f.moved?.[p]||farOff(p,f))&&h('figcaption',{},f.moved?.[p]||`Aufgenommen am ${day(shot(p))}. Vielleicht gehört das Foto zu einer anderen Tankung.`)):h('span',{},p+' (nicht geladen, liegt im Fuelio-Ordner unter „Pictures“)')))]];
   return h('tr',{class:'detail'},h('td',{colspan:9},h('dl',{},items.filter(i=>i[1]).flatMap(([a,b])=>[h('dt',{},a),h('dd',{},b)]))))};
  const inp=h('input',{type:'search',placeholder:'Tankstelle, Notiz, Datum …','aria-label':'Tankvorgänge durchsuchen',oninput:e=>{query=e.target.value;draw()}});inp.value=query;
  draw();$('filters').append(inp,count);return[h('section',{class:'card'},holder)]}
@@ -298,6 +308,7 @@ function error(t,info){$('msg').hidden=!t;$('msg').classList.toggle('info',!!inf
 const GONE='Tankbuch läuft nicht mehr. Schließ dieses Fenster und starte das Programm neu.';
 async function api(m,p,body){let r;try{r=await fetch(p,{method:m,body})}catch{throw Error(GONE)}const j=await r.json();if(!r.ok)throw Error(j.error||'Unbekannter Fehler');return j}
 async function refresh(id){const L=await api('GET','backups');photos=new Set(await api('GET','pictures'));cars=[];const bad=[];for(const b of L)try{cars.push(load(b))}catch(e){console.error(e);bad.push(b.id)}
+ movePhotos(cars);
  car=cars.find(c=>c.id===id)||cars[0]||null;render();if(bad.length)error('Ein gemerktes Backup ließ sich nicht lesen. Öffne es bitte erneut.')}
 async function upload(files){error('');let id=car?.id;const errs=[];for(const f of files)try{id=(await api('POST','backups',f)).ids[0]}catch(e){errs.push(e.message===GONE?GONE:`${f.name}: ${e.message}`)}
  try{await refresh(id)}catch(e){errs.push(e.message)}if(errs.length)error([...new Set(errs)].join(' '))}
