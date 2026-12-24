@@ -1,1 +1,29 @@
 # Tankbuch
+
+Zeigt Backups der Android-App Fuelio unter Windows und Linux an (64 Bit, Intel/AMD).
+
+Tankbuch ist ein unabhängiges Projekt. Es ist kein Produkt von Sygic und nicht mit Fuelio oder Sygic verbunden. „Fuelio“ wird hier nur genannt, um das lesbare Dateiformat zu beschreiben.
+
+## Starten
+
+- **Windows:** ZIP entpacken und `Tankbuch.exe` doppelklicken. Das Programm ist nicht signiert, deshalb kann SmartScreen warnen: „Weitere Informationen“, dann „Trotzdem ausführen“.
+- **Linux:** `tar xzf Tankbuch-Linux.tar.gz`, dann `./tankbuch`
+
+Danach auf „Backup öffnen“ klicken oder die Datei (ZIP oder CSV) ins Fenster ziehen. Man kann sie auch beim Start angeben: `tankbuch backup.zip`.
+
+## Gut zu wissen
+
+- Das Programm startet einen nur auf diesem Rechner erreichbaren Webserver und öffnet ein Fenster von Edge oder Chrome, sonst den Standardbrowser. Es beendet sich etwa 8 Sekunden, nachdem das Fenster geschlossen wurde.
+- Es überträgt keine Daten ins Internet. Nur ein Klick auf einen Kartenlink ruft OpenStreetMap mit den Koordinaten der Tankstelle auf.
+- Geöffnete Backups werden als Kopie gemerkt, je Fahrzeug das zuletzt geöffnete: unter Windows in `%AppData%\tankbuch`, unter Linux in `~/.config/tankbuch`.
+- Der Durchschnittsverbrauch ist Gesamtmenge durch Gesamtstrecke zwischen Volltankungen, nicht der Mittelwert der Einzelwerte.
+- Beträge werden immer in Euro angezeigt, weil das Backup keine Währung enthält.
+- Fahrzeuge mit zwei Tanks (z. B. Benzin und Autogas) werden nicht getrennt ausgewertet.
+
+## Selbst bauen
+
+Go ab 1.22, keine weiteren Abhängigkeiten:
+
+    go test .
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o tankbuch .
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o Tankbuch.exe .

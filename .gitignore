@@ -1,0 +1,8 @@
+# Gebaute Programme
+/tankbuch
+/Tankbuch.exe
+*.zip
+*.tar.gz
+
+# Fuelio-Backups enthalten persönliche Tankdaten
+*.csv

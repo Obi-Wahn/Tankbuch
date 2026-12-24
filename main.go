@@ -1,0 +1,292 @@
+// Tankbuch: zeigt Backups der Android-App Fuelio an.
+// Startet einen nur lokal erreichbaren Webserver und öffnet ein App-Fenster.
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed index.html
+var indexHTML []byte
+
+const maxSize = 64 << 20
+
+type backup struct {
+	ID    string `json:"id"`
+	Saved int64  `json:"saved"`
+	CSV   string `json:"csv"`
+}
+
+var idPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// extract liefert alle Fuelio-CSVs aus einer ZIP- oder CSV-Datei.
+func extract(data []byte) ([][]byte, error) {
+	var out [][]byte
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return nil, fmt.Errorf("ZIP-Datei ist beschädigt: %w", err)
+		}
+		left := int64(maxSize)
+		for _, f := range zr.File {
+			if !strings.EqualFold(filepath.Ext(f.Name), ".csv") {
+				continue
+			}
+			r, err := f.Open()
+			if err != nil {
+				return nil, fmt.Errorf("ZIP-Datei lässt sich nicht lesen: %w", err)
+			}
+			b, err := io.ReadAll(io.LimitReader(r, left+1))
+			r.Close()
+			if err != nil {
+				return nil, fmt.Errorf("ZIP-Datei ist beschädigt: %w", err)
+			}
+			if left -= int64(len(b)); left < 0 {
+				return nil, errors.New("Die Datei ist zu groß.")
+			}
+			out = append(out, b)
+		}
+	} else {
+		out = append(out, data)
+	}
+	var valid [][]byte
+	for _, b := range out {
+		b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+		if _, err := vehicleID(b); err == nil {
+			valid = append(valid, b)
+		}
+	}
+	if len(valid) == 0 {
+		return nil, errors.New("Das ist kein Fuelio-Backup: Die Abschnitte „Vehicle“ und „Log“ fehlen.")
+	}
+	return valid, nil
+}
+
+// vehicleID bildet aus der Fahrzeug-Kennung im Backup einen Dateinamen,
+// damit ein neueres Backup desselben Autos das ältere ersetzt.
+func vehicleID(b []byte) (string, error) {
+	r := csv.NewReader(bytes.NewReader(b))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	section := ""
+	var head []string
+	key, hasLog := "", false
+	for {
+		rec, err := r.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if strings.HasPrefix(rec[0], "## ") {
+			section, head = strings.TrimSpace(rec[0][3:]), nil
+			hasLog = hasLog || section == "Log"
+			continue
+		}
+		if section != "Vehicle" {
+			continue
+		}
+		if head == nil {
+			head = rec
+			continue
+		}
+		if key == "" {
+			key = "name:" + rec[0]
+			for i, h := range head {
+				if h == "guid" && i < len(rec) && rec[i] != "" {
+					key = rec[i]
+				}
+			}
+		}
+	}
+	if key == "" || !hasLog {
+		return "", errors.New("kein Fuelio-Backup")
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:8]), nil
+}
+
+type store struct{ dir string }
+
+func (s store) add(data []byte) ([]string, error) {
+	files, err := extract(data)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, b := range files {
+		id, _ := vehicleID(b)
+		p := filepath.Join(s.dir, id+".csv")
+		if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(p+".tmp", p); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (s store) list() []backup {
+	out := []backup{}
+	paths, _ := filepath.Glob(filepath.Join(s.dir, "*.csv"))
+	for _, p := range paths {
+		id := strings.TrimSuffix(filepath.Base(p), ".csv")
+		st, err := os.Stat(p)
+		if err != nil || !idPattern.MatchString(id) {
+			continue
+		}
+		if b, err := os.ReadFile(p); err == nil {
+			out = append(out, backup{id, st.ModTime().UnixMilli(), string(b)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Saved > out[j].Saved })
+	return out
+}
+
+// presence beendet das Programm, sobald kein Fenster mehr offen ist.
+type presence struct {
+	mu    sync.Mutex
+	n     int
+	timer *time.Timer
+}
+
+func newPresence(first, grace time.Duration, quit func()) (enter, leave func()) {
+	p := &presence{timer: time.AfterFunc(first, quit)}
+	return func() { p.mu.Lock(); p.n++; p.timer.Stop(); p.mu.Unlock() },
+		func() {
+			p.mu.Lock()
+			if p.n--; p.n == 0 {
+				p.timer.Reset(grace)
+			}
+			p.mu.Unlock()
+		}
+}
+
+func handler(token, host string, s store, enter, leave func()) http.Handler {
+	writeJSON := func(w http.ResponseWriter, code int, v any) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(v)
+	}
+	mux := http.NewServeMux()
+	base := "/" + token + "/"
+	mux.HandleFunc("GET "+base+"{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'")
+		w.Write(indexHTML)
+	})
+	mux.HandleFunc("GET "+base+"backups", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.list())
+	})
+	mux.HandleFunc("POST "+base+"backups", func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSize))
+		if err != nil {
+			writeJSON(w, 413, map[string]string{"error": "Die Datei ist zu groß oder nicht lesbar."})
+			return
+		}
+		ids, err := s.add(data)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ids": ids})
+	})
+	mux.HandleFunc("DELETE "+base+"backups/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !idPattern.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		if err := os.Remove(filepath.Join(s.dir, id+".csv")); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("GET "+base+"alive", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, ": ok\n\n")
+		w.(http.Flusher).Flush()
+		enter()
+		defer leave()
+		<-r.Context().Done()
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != host {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	noOpen := flag.Bool("no-open", false, "kein Fenster öffnen, nur die Adresse ausgeben")
+	dir := flag.String("data", "", "Ordner für die gemerkten Backups")
+	flag.Parse()
+	if *dir == "" {
+		cfg, err := os.UserConfigDir()
+		if err != nil {
+			fail(err)
+		}
+		*dir = filepath.Join(cfg, "tankbuch")
+		// Backups aus der früheren Version „Fuelio-Viewer“ übernehmen.
+		if _, err := os.Stat(*dir); os.IsNotExist(err) {
+			os.Rename(filepath.Join(cfg, "fuelio-viewer"), *dir)
+		}
+	}
+	s := store{*dir}
+	for _, p := range flag.Args() {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			_, err = s.add(b)
+		}
+		if err != nil {
+			fail(fmt.Errorf("%s: %w", p, err))
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fail(err)
+	}
+	raw := make([]byte, 16)
+	rand.Read(raw)
+	token := hex.EncodeToString(raw)
+	url := fmt.Sprintf("http://%s/%s/", ln.Addr(), token)
+	enter, leave := newPresence(2*time.Minute, 8*time.Second, func() { os.Exit(0) })
+	fmt.Println(url)
+	if !*noOpen {
+		if err := openWindow(url); err != nil {
+			fmt.Fprintln(os.Stderr, "Bitte die Adresse oben von Hand im Browser öffnen:", err)
+		}
+	}
+	fail(http.Serve(ln, handler(token, ln.Addr().String(), s, enter, leave)))
+}

@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tankbuch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23257de0'/%3E%3Cpath d='M16 6c4 5.500 6.500 8.700 6.500 12.200a6.500 6.500 0 0 1-13 0C9.500 14.700 12 11.500 16 6z' fill='white'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--accent:#257de0;--link:#1b64be;--wash:#f1f5fa;--err:#b32425}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--accent:#338ced;--link:#6aabf1;--wash:#222932;--err:#f08a8a}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,select,input{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:6px 11px}
+button{cursor:pointer}button:hover{background:var(--wash)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--link);border-color:var(--link);color:#fff}
+@media(prefers-color-scheme:dark){button.primary{background:#2370cd;border-color:#2370cd}}
+a{color:var(--link)}
+header{background:var(--surface);border-bottom:1px solid var(--grid)}
+.wrap{max-width:1180px;margin:auto;padding:0 24px}
+header .wrap{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding-top:16px;padding-bottom:12px}
+h1{font-size:22px;line-height:1.2;margin:0}h2{font-size:15px;margin:0}
+#sub{color:var(--ink2);font-size:13px;margin:2px 0 0}
+.grow{flex:1 1 220px}
+nav.wrap{display:flex;gap:22px}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 0;color:var(--ink2)}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--accent);font-weight:600}
+main{padding-top:20px!important;padding-bottom:48px!important}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+.bar label{color:var(--ink2);font-size:14px}.bar .note{color:var(--ink2);font-size:13px;margin-left:auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));background:var(--surface);border:1px solid var(--grid);border-radius:8px;margin-bottom:18px}
+.tile{padding:14px 18px}
+.tile div:first-child{color:var(--ink2);font-size:13px}.tile div:nth-child(2){font-size:25px;font-weight:600;line-height:1.3;white-space:nowrap}.tile small{color:var(--ink2);font-size:12.5px}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card{background:var(--surface);border:1px solid var(--grid);border-radius:8px;padding:14px 16px;margin-bottom:18px;min-width:0}
+.charts .card{margin:0}.charts+.card{margin-top:18px}
+.card p{margin:1px 0 6px;color:var(--ink2);font-size:13px}
+.plot{position:relative;height:230px}.plot svg{display:block;width:100%;height:100%;border-radius:4px}
+.plot text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);font-size:13px;line-height:1.35;padding:6px 9px;border-radius:5px;white-space:nowrap;z-index:3}
+.tip b{display:block;font-size:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--grid);white-space:nowrap}
+td.wide{white-space:normal;min-width:190px}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+th{color:var(--ink2);font-weight:500;font-size:13px}
+th button{border:0;background:none;padding:2px 0;color:inherit;font-weight:500}th[aria-sort=ascending] button,th[aria-sort=descending] button{color:var(--ink);font-weight:600}
+tr.row{cursor:pointer}tr.row:hover,tr.open{background:var(--wash)}
+td.exp{width:28px;padding-right:0}td.exp button{border:0;background:none;padding:0 5px;color:var(--ink2)}
+tr.detail td{white-space:normal;background:var(--wash);padding:4px 20px 14px 38px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 18px;margin:0}dt{color:var(--ink2)}dd{margin:0;overflow-wrap:anywhere}
+#empty{max-width:520px;margin:12vh auto;text-align:center}#empty p{color:var(--ink2)}
+#msg{background:var(--surface);border:1px solid var(--err);border-radius:8px;padding:10px 14px;margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+body.drag::after{content:"Backup hier ablegen";position:fixed;inset:14px;display:grid;place-items:center;font-size:24px;font-weight:600;background:color-mix(in srgb,var(--surface) 90%,transparent);border:2px dashed var(--accent);border-radius:12px;z-index:9}
+@media(max-width:820px){.charts{grid-template-columns:minmax(0,1fr)}.wrap{padding:0 14px}.bar .note{margin-left:0}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="grow"><h1 id="title">Tankbuch</h1><p id="sub"></p></div>
+  <select id="vehicle" aria-label="Fahrzeug" hidden></select>
+  <button id="remove" hidden>Fahrzeug entfernen</button>
+  <button id="open" class="primary">Backup öffnen</button>
+  <input type="file" id="file" accept=".zip,.csv" multiple hidden>
+ </div>
+ <nav class="wrap" id="tabs" role="tablist" hidden></nav>
+</header>
+<main class="wrap">
+ <div id="msg" role="alert" hidden><span></span><button>Schließen</button></div>
+ <div id="empty" hidden><h1>Noch kein Backup geladen</h1><p>Öffne die ZIP- oder CSV-Datei aus Fuelio oder zieh sie in dieses Fenster. Tankbuch merkt sich das Backup und zeigt es beim nächsten Start wieder an.</p></div>
+ <div id="view"></div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+function h(tag,attrs,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?'':v)}e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
+function s(tag,attrs,...kids){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs||{}))e.setAttribute(k,v);e.append(...kids);return e}
+const nf=(v,d=0)=>v==null||!isFinite(v)?'–':v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const eur=v=>v==null||!isFinite(v)?'–':nf(v,2)+' €';
+const day=d=>d?d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}):'–';
+const MON=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+
+/* ---------- Backup lesen ---------- */
+function parseCSV(t){const rows=[];let r=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===','){r.push(f);f=''}
+  else if(c==='\n'){r.push(f);rows.push(r);r=[];f=''}else if(c!=='\r')f+=c}
+ if(f||r.length){r.push(f);rows.push(r)}return rows.filter(r=>r.length>1||r[0]!=='')}
+function sections(t){const out={};let cur=null,head=null;
+ for(const r of parseCSV(t)){if(r[0].startsWith('## ')){cur=out[r[0].slice(3).trim()]={head:[],rows:[]};head=null;continue}
+  if(!cur)continue;if(!head){head=cur.head=r;continue}
+  const o={};head.forEach((k,i)=>o[k.replace(/ \(.*/,'')]=r[i]??'');cur.rows.push(o)}return out}
+const num=v=>v===''||v==null||isNaN(+v)?null:+v;
+function date(v){const m=/^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(v||'');return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)):null}
+const FUEL={110:'Super E5',112:'Super Plus',113:'Premium-Benzin',114:'Racing-Benzin',119:'Super E10',201:'Diesel',202:'Premium-Diesel',209:'Biodiesel B20'};
+function weather(v){if(!v)return'';const o=Object.fromEntries(v.split('|').map(p=>{const i=p.indexOf(':');return[p.slice(0,i),p.slice(i+1)]}));
+ const n=+o.id,t=n>=200&&n<300?'Gewitter':n>=300&&n<400?'Nieselregen':n>=500&&n<600?'Regen':n>=600&&n<700?'Schnee':n>=700&&n<800?'Nebel oder Dunst':n===800?'klar':n>800&&n<900?'bewölkt':o.desc;
+ const temp=num(o.temp);return[temp!=null&&nf(temp,1)+(o.unit==='IMPERIAL'?' °F':' °C'),t,num(o.hum)!=null&&nf(+o.hum)+' % Luftfeuchte'].filter(Boolean).join(', ')}
+
+function load(b){const x=sections(b.csv),v=x.Vehicle.rows[0]||{},L=x.Log;
+ const unit=(p,d)=>{const m=L.head.find(k=>k.startsWith(p));return m&&/\((.*?)\)/.exec(m)?.[1]||d};
+ const dist=unit('Odo','km'),fr=unit('Fuel (','litres'),vol=/gal/i.test(fr)?'gal':'l';
+ const metric=dist==='km'&&vol==='l',con=metric?'l/100 km':(L.head[5]||'').replace(/ \(.*/,'');
+ const conKey=(L.head[5]||'').replace(/ \(.*/,'');
+ const fav={};for(const f of x.FavStations?.rows||[])fav[f.StationID]=f.NameBrand;
+ const pics={};for(const p of x.Pictures?.rows||[])if(p.Type==='1')(pics[p.target_id]??=[]).push(p.Filename);
+ const fills=L.rows.map(r=>({date:date(r.Data),odo:num(r.Odo),fuel:num(r.Fuel)||0,full:r.Full==='1',cost:num(r.Price),con:num(r[conKey])||null,
+  lat:num(r.latitude),lon:num(r.longitude),city:r.City,notes:r.Notes,missed:r.Missed==='1',type:r.FuelType,price:num(r.VolumePrice)||null,sid:r.StationID==='0'?'':r.StationID,excl:num(r.ExcludeDistance)||0,
+  weather:weather(r.Weather),pics:pics[r.UniqueId]||[]})).filter(f=>f.date&&f.odo!=null).sort((a,b)=>a.odo-b.odo||a.date-b.date);
+ /* Verbrauch nur zwischen Volltankungen; Teiltankungen zählen zur nächsten vollen */
+ let prev=null,anchor=false,sf=0,sd=0;
+ for(const f of fills){
+  f.dist=prev&&!f.missed?Math.max(0,f.odo-prev.odo-f.excl):null;
+  if(f.missed)anchor=false;
+  if(anchor){sf+=f.fuel;sd+=f.dist||0;if(f.full&&sd>0)f.seg={fuel:sf,dist:sd}}
+  if(f.full){anchor=true;sf=sd=0}
+  prev=f}
+ for(const f of fills)if(metric&&f.con==null&&f.seg)f.con=f.seg.fuel/f.seg.dist*100;
+ const names={};for(const f of fills)names[f.sid||f.city]=f.city;
+ for(const f of fills){f.key=f.sid||f.city;let n=names[f.key]||'';const p=n.split(' - ');if(p.length===2&&p[0].trim()===p[1].trim())n=p[0].trim();f.station=n||fav[f.sid]||'Ohne Angabe'}
+ const types=Object.fromEntries((x.CostCategories?.rows||[]).map(c=>[c.CostTypeID,c.Name]));
+ const costs=(x.Costs?.rows||[]).filter(c=>c.isTemplate!=='1').map(c=>({date:date(c.Date),title:c.CostTitle,type:types[c.CostTypeID]||'',odo:num(c.Odo),notes:c.Notes,cost:(num(c.Cost)||0)*(c.isIncome==='1'?-1:1)})).filter(c=>c.date);
+ return{id:b.id,name:v.Name||'Fahrzeug',info:[[v.Make,v.Model,v.Year].filter(Boolean).join(' '),v.Plate].filter(Boolean).join(', '),fills,costs,dist,vol,con,metric}}
+
+const sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
+function stats(F){const g=F.filter(f=>f.seg),d=F.filter(f=>f.dist>0&&f.cost!=null),p=F.filter(f=>f.price&&f.fuel);
+ return{dist:sum(F,f=>f.dist),fuel:sum(F,f=>f.fuel),cost:sum(F,f=>f.cost),con:g.length?sum(g,f=>f.seg.fuel)/sum(g,f=>f.seg.dist)*100:null,
+  per100:d.length?sum(d,f=>f.cost)/sum(d,f=>f.dist)*100:null,price:p.length?sum(p,f=>f.price*f.fuel)/sum(p,f=>f.fuel):null}}
+
+/* ---------- Diagramme ---------- */
+function ticks(lo,hi,n=4){const raw=(hi-lo)/n||1,m=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(x=>x*m).find(x=>x>=raw*.999);const a=[];for(let i=Math.floor(lo/st+1e-9);;i++){a.push(+(i*st).toFixed(6));if(i*st>=hi-1e-9)break}return{a,d:Math.max(0,-Math.floor(Math.log10(st)+1e-9))+(st/m===2.5?1:0)}}
+let observers=[];
+function plot(title,sub,label,draw){const box=h('div',{class:'plot'}),card=h('section',{class:'card'},h('h2',{},title),h('p',{},sub),box);
+ const ro=new ResizeObserver(()=>{const w=box.clientWidth;if(w<50||box.dataset.w==w)return;box.dataset.w=w;box.replaceChildren();draw(box,w,box.clientHeight,label)});ro.observe(box);observers.push(ro);return card}
+function interactive(box,svg,n,xOf,tipOf,mark){let i=-1;const tip=h('div',{class:'tip',hidden:true});box.append(tip);
+ const show=k=>{i=Math.max(0,Math.min(n-1,k));const[y]=mark(i);const[a,b]=tipOf(i);tip.replaceChildren(h('b',{},a),b);tip.hidden=false;
+  const w=tip.offsetWidth,x=xOf(i),l=x+12+w>box.clientWidth?x-w-12:x+12;tip.style.left=Math.max(0,l)+'px';tip.style.top=Math.max(0,Math.min(box.clientHeight-60,y-24))+'px'};
+ const hide=()=>{tip.hidden=true;mark(-1)};
+ svg.addEventListener('pointermove',e=>{const x=e.clientX-svg.getBoundingClientRect().left;let b=0;for(let k=1;k<n;k++)if(Math.abs(xOf(k)-x)<Math.abs(xOf(b)-x))b=k;show(b)});
+ svg.addEventListener('pointerleave',hide);svg.addEventListener('blur',hide);svg.addEventListener('focus',()=>{if(svg.matches(':focus-visible'))show(n-1)});
+ svg.addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();show(i+d)}})}
+function frame(box,w,H,label,t,Y,L,R){const svg=s('svg',{viewBox:`0 0 ${w} ${H}`,tabindex:0,role:'img','aria-label':label});
+ for(const v of t.a){svg.append(s('line',{x1:L,x2:w-R,y1:Y(v),y2:Y(v),stroke:'var(--grid)'}),s('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},nf(v,t.d)))}box.append(svg);return svg}
+function line(title,sub,pts,avg,d,unit){if(pts.length<2)return null;
+ return plot(title,sub,`${title}, ${pts.length} Werte, Durchschnitt ${nf(avg,d)} ${unit}. Mit den Pfeiltasten durchblättern.`,(box,w,H,label)=>{
+  const vs=pts.map(p=>p.v),t=ticks(Math.min(...vs),Math.max(...vs)),lo=t.a[0],hi=t.a.at(-1),L=42,R=12,T=16,B=24;
+  const x0=+pts[0].date,x1=+pts.at(-1).date,X=v=>L+6+(v-x0)/(x1-x0||1)*(w-L-R-12),Y=v=>T+(hi-v)/(hi-lo||1)*(H-T-B);
+  const svg=frame(box,w,H,label,t,Y,L,R);
+  const months=(x1-x0)/2.63e9,fit=Math.max(2,Math.floor((w-L)/62)),step=[1,2,3,6,12,24,60].find(k=>months/k<=fit)||120,a=new Date(x0);
+  for(let c=new Date(a.getFullYear(),Math.ceil(a.getMonth()/Math.min(step,12))*Math.min(step,12),1);+c<=x1;c=new Date(c.getFullYear(),c.getMonth()+step,1)){if(+c<x0||X(+c)>w-22)continue;
+   svg.append(s('text',{x:X(+c),y:H-5,'text-anchor':'middle'},step>=12?String(c.getFullYear()):`${MON[c.getMonth()]} ${String(c.getFullYear()).slice(2)}`))}
+  svg.append(s('line',{x1:L,x2:w-R,y1:Y(avg),y2:Y(avg),stroke:'var(--ink2)','stroke-width':1.5,'stroke-dasharray':'6 4'}));
+  svg.append(s('path',{d:'M'+pts.map(p=>X(+p.date).toFixed(1)+' '+Y(p.v).toFixed(1)).join('L'),fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+  const cross=s('line',{y1:T,y2:H-B,stroke:'var(--axis)',visibility:'hidden'}),dot=s('circle',{r:5,fill:'var(--accent)',stroke:'var(--surface)','stroke-width':2});svg.append(cross,dot);
+  const mark=i=>{const p=pts[i<0?pts.length-1:i],x=X(+p.date),y=Y(p.v);dot.setAttribute('cx',x);dot.setAttribute('cy',y);cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility',i<0?'hidden':'visible');return[y]};mark(-1);
+  interactive(box,svg,pts.length,i=>X(+pts[i].date),i=>[nf(pts[i].v,d)+' '+unit,`${day(pts[i].date)}, ${pts[i].t}`],mark)})}
+function bars(title,sub,data,d,unit){if(!data.length)return null;
+ return plot(title,sub,`${title}, ${data.length} Balken. Mit den Pfeiltasten durchblättern.`,(box,w,H,label)=>{
+  const t=ticks(0,Math.max(...data.map(b=>b.v),1)),hi=t.a.at(-1),L=48,R=8,T=16,B=24,bw=(w-L-R)/data.length,W=Math.max(1,Math.min(24,bw-2)),Y=v=>T+(hi-v)/hi*(H-T-B),X=i=>L+bw*(i+.5);
+  const svg=frame(box,w,H,label,t,Y,L,R),els=[],every=Math.max(1,Math.ceil(data.length*52/(w-L)));
+  const years=data.length>24&&data[0].m!=null;
+  data.forEach((b,i)=>{const y=Y(b.v),y0=Y(0),r=Math.min(4,W/2,y0-y),x=X(i)-W/2;
+   const e=s('path',{d:`M${x} ${y0}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+W-r}Q${x+W} ${y} ${x+W} ${y+r}V${y0}Z`,fill:'var(--accent)'});els.push(e);if(b.v>0)svg.append(e);
+   if(years?b.m===0:i%every===0)svg.append(s('text',{x:X(i),y:H-5,'text-anchor':'middle'},years?String(b.y):b.l))});
+  svg.append(s('line',{x1:L,x2:w-R,y1:Y(0),y2:Y(0),stroke:'var(--axis)'}));
+  interactive(box,svg,data.length,X,i=>[nf(data[i].v,d)+' '+unit,data[i].t],i=>{els.forEach((e,k)=>e.setAttribute('opacity',i<0||k===i?1:.45));return[i<0?0:Y(data[i].v)]})})}
+function monthly(F,val){const o=new Map(),a=F[0].date,z=F.at(-1).date;for(let c=new Date(a.getFullYear(),a.getMonth(),1);c<=z;c=new Date(c.getFullYear(),c.getMonth()+1,1))o.set(c.getFullYear()*12+c.getMonth(),0);
+ for(const f of F){const k=f.date.getFullYear()*12+f.date.getMonth();o.set(k,(o.get(k)||0)+(val(f)||0))}
+ return[...o].map(([k,v])=>{const y=Math.floor(k/12),m=k%12;return{v,y,m,l:`${MON[m]} ${String(y).slice(2)}`,t:`${MON[m]} ${y}`}})}
+
+/* ---------- Ansichten ---------- */
+let cars=[],car=null,tab='over',range='all',sort={k:'date',d:-1},query='';
+const inRange=d=>{if(range==='all')return true;if(range==='12'){const e=car.fills.at(-1)?.date||new Date();return d>new Date(e.getFullYear()-1,e.getMonth(),e.getDate(),23,59)}return d.getFullYear()===+range};
+function table(cols,rows,opt={}){return h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},cols.map(c=>h('th',{class:c.n&&'n',scope:'col','aria-sort':opt.sort&&opt.sort.k===c.k?(opt.sort.d>0?'ascending':'descending'):null},opt.onsort&&c.k?h('button',{onclick:()=>opt.onsort(c.k)},c.t+(opt.sort.k===c.k?(opt.sort.d>0?' ↑':' ↓'):'')):c.t)))),h('tbody',{},rows)))}
+const cell=(c,...v)=>h('td',{class:c},...v);
+
+function overview(F){const u=car,t=stats(F),E=u.metric;
+ const tile=(a,b,c)=>h('div',{class:'tile'},h('div',{},a),h('div',{},b),h('small',{},c||''));
+ const cons=F.filter(f=>f.con).map(f=>({date:f.date,v:f.con,t:f.station})),pr=F.filter(f=>f.price).map(f=>({date:f.date,v:f.price,t:f.station}));
+ const best=cons.length?cons.reduce((a,b)=>b.v<a.v?b:a):null;
+ const avgCon=E?t.con:cons.length?sum(cons,c=>c.v)/cons.length:null;
+ const years=[...new Set(F.map(f=>f.date.getFullYear()))].sort((a,b)=>b-a);
+ return[h('div',{class:'tiles'},
+   tile('Durchschnittsverbrauch',nf(avgCon,2)+' '+u.con,best&&E?`niedrigster: ${nf(best.v,2)} am ${day(best.date)}`:''),
+   tile('Gefahren',nf(t.dist)+' '+u.dist,`Kilometerstand ${nf(F.at(-1).odo)}`.replace('Kilometerstand',u.dist==='km'?'Kilometerstand':'Tachostand')),
+   tile('Spritkosten',eur(t.cost),`${F.length} Tankvorgänge`),
+   tile(`Kosten je 100 ${u.dist}`,eur(t.per100),'nur Kraftstoff'),
+   tile('Durchschnittspreis',nf(t.price,3)+` €/${u.vol}`,`${nf(t.fuel,2)} ${u.vol} getankt`)),
+  h('div',{class:'charts'},
+   line('Verbrauch',`${u.con} je Tankfüllung, gestrichelt: Durchschnitt ${nf(avgCon,2)}`,cons,avgCon,2,u.con),
+   line('Kraftstoffpreis',`€ je ${u.vol==='l'?'Liter':'Gallone'}, gestrichelt: Durchschnitt ${nf(t.price,3)}`,pr,t.price,3,`€/${u.vol}`),
+   bars('Spritkosten je Monat','€, nach Tankdatum',monthly(F,f=>f.cost),2,'€'),
+   bars('Strecke je Monat',`${u.dist}, der jeweils nächsten Tankung zugeordnet`,monthly(F,f=>f.dist),0,u.dist)),
+  h('section',{class:'card'},h('h2',{},'Nach Jahren'),table([{t:'Jahr'},{t:'Strecke',n:1},{t:'Getankt',n:1},{t:'Spritkosten',n:1},{t:'Verbrauch',n:1},{t:`€/${u.vol}`,n:1},{t:`€ je 100 ${u.dist}`,n:1}],
+   years.map(y=>{const Y=F.filter(f=>f.date.getFullYear()===y),a=stats(Y),c=Y.filter(f=>f.con);return h('tr',{},cell('',String(y)),cell('n',nf(a.dist)+' '+u.dist),cell('n',nf(a.fuel,2)+' '+u.vol),cell('n',eur(a.cost)),cell('n',nf(E?a.con:c.length?sum(c,f=>f.con)/c.length:null,2)),cell('n',nf(a.price,3)),cell('n',nf(a.per100,2)))})))]}
+
+function fillsView(F){const u=car,holder=h('div'),count=h('span',{class:'note'});
+ const cols=[{t:''},{t:'Datum',k:'date'},{t:u.dist==='km'?'km-Stand':'Tachostand',k:'odo',n:1},{t:'Strecke',k:'dist',n:1},{t:u.vol==='l'?'Liter':'Gallonen',k:'fuel',n:1},{t:`€/${u.vol}`,k:'price',n:1},{t:'Betrag',k:'cost',n:1},{t:u.con,k:'con',n:1},{t:'Tankstelle',k:'station'}];
+ const draw=()=>{const q=query.trim().toLowerCase();let R=F.filter(f=>!q||[f.station,f.city,f.notes,day(f.date),FUEL[f.type]].join(' ').toLowerCase().includes(q));
+  R=[...R].sort((a,b)=>{const x=a[sort.k],y=b[sort.k];if(x==null||y==null)return(x==null)-(y==null);return(typeof x==='string'?x.localeCompare(y,'de'):x-y)*sort.d});
+  count.textContent=R.length===F.length?`${F.length} Tankvorgänge`:`${R.length} von ${F.length} Tankvorgängen`;
+  const rows=R.flatMap(f=>{const b=h('button',{'aria-expanded':'false','aria-label':`Details zum ${day(f.date)}`},'▸');
+   const tr=h('tr',{class:'row',onclick:e=>{if(e.target.closest('a'))return;const on=!tr.classList.contains('open');tr.classList.toggle('open',on);b.textContent=on?'▾':'▸';b.setAttribute('aria-expanded',on);if(on)tr.after(detail(f));else tr.nextSibling.remove()}},
+    cell('exp',b),cell('',day(f.date)),cell('n',nf(f.odo)),cell('n',nf(f.dist)),cell('n',nf(f.fuel,2)),cell('n',nf(f.price,3)),cell('n',eur(f.cost)),cell('n',nf(f.con,2)),cell('wide',f.station,!f.full&&' (Teiltankung)',f.notes&&h('div',{style:'color:var(--ink2);font-size:13px'},f.notes)));return[tr]});
+  holder.replaceChildren(rows.length?table(cols,rows,{sort,onsort:k=>{sort={k,d:sort.k===k?-sort.d:k==='station'?1:-1};draw()}}):h('p',{},'Keine Treffer. Ändere den Suchbegriff oder den Zeitraum.'))};
+ const detail=f=>{const items=[['Zeitpunkt',day(f.date)+', '+f.date.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr'],['Eintrag in Fuelio',f.city],['Kraftstoff',FUEL[f.type]||(f.type&&f.type!=='0'?'Fuelio-Code '+f.type:'')],['Füllung',f.full?'voll':'Teiltankung'],['Hinweis',f.missed&&'Davor wurde eine Tankung ausgelassen'],['Notiz',f.notes],['Wetter',f.weather],['Ort',f.lat&&osm(f)],['Foto',f.pics.length&&f.pics.join(', ')+' (Bild liegt nicht im Backup)']];
+  return h('tr',{class:'detail'},h('td',{colspan:9},h('dl',{},items.filter(i=>i[1]).flatMap(([a,b])=>[h('dt',{},a),h('dd',{},b)]))))};
+ const inp=h('input',{type:'search',placeholder:'Tankstelle, Notiz, Datum …','aria-label':'Tankvorgänge durchsuchen',oninput:e=>{query=e.target.value;draw()}});inp.value=query;
+ draw();$('filters').append(inp,count);return[h('section',{class:'card'},holder)]}
+const osm=f=>h('a',{href:`https://www.openstreetmap.org/?mlat=${f.lat}&mlon=${f.lon}#map=17/${f.lat}/${f.lon}`,target:'_blank',rel:'noreferrer'},'Auf OpenStreetMap zeigen');
+
+function stationsView(F){const g=new Map();for(const f of F)(g.get(f.key)||g.set(f.key,[]).get(f.key)).push(f);
+ const rows=[...g.values()].sort((a,b)=>b.length-a.length).map(L=>{const a=stats(L),l=L.at(-1);return h('tr',{},cell('wide',l.station),cell('n',nf(L.length)),cell('n',nf(a.fuel,2)+' '+car.vol),cell('n',eur(a.cost)),cell('n',nf(a.price,3)),cell('',day(l.date)),cell('',l.lat?osm(l):'–'))});
+ return[h('section',{class:'card'},table([{t:'Tankstelle'},{t:'Besuche',n:1},{t:'Getankt',n:1},{t:'Betrag',n:1},{t:`Ø €/${car.vol}`,n:1},{t:'Zuletzt'},{t:'Karte'}],rows))]}
+function costsView(C){return[h('section',{class:'card'},h('h2',{},`Summe ${eur(sum(C,c=>c.cost))}`),table([{t:'Datum'},{t:'Bezeichnung'},{t:'Kategorie'},{t:'Stand',n:1},{t:'Betrag',n:1},{t:'Notiz'}],[...C].sort((a,b)=>b.date-a.date).map(c=>h('tr',{},cell('',day(c.date)),cell('wide',c.title),cell('',c.type),cell('n',c.odo?nf(c.odo):'–'),cell('n',eur(c.cost)),cell('wide',c.notes)))))]}
+
+function render(){observers.forEach(o=>o.disconnect());observers=[];
+ $('empty').hidden=!!car;$('tabs').hidden=$('remove').hidden=!car;$('vehicle').hidden=cars.length<2;$('view').replaceChildren();
+ $('title').textContent=document.title=car?car.name:'Tankbuch';if(!car){$('sub').textContent='';return}
+ $('vehicle').replaceChildren(...cars.map(c=>h('option',{value:c.id,selected:c===car},c.name)));
+ const all=car.fills;$('sub').textContent=[car.info,all.length?`${all.length} Tankvorgänge vom ${day(all[0].date)} bis ${day(all.at(-1).date)}`:'Keine Tankvorgänge'].filter(Boolean).join(' · ');
+ const tabs=[['over','Übersicht'],['fills','Tankvorgänge'],['stations','Tankstellen'],...(car.costs.length?[['costs','Weitere Kosten']]:[])];if(!tabs.some(t=>t[0]===tab))tab='over';
+ $('tabs').replaceChildren(...tabs.map(([k,t])=>h('button',{role:'tab','aria-selected':String(k===tab),onclick:()=>{tab=k;render();$('tabs').querySelector('[aria-selected=true]').focus()}},t)));
+ const years=[...new Set([...all,...car.costs].map(f=>f.date.getFullYear()))].sort((a,b)=>b-a);if(!['all','12'].includes(range)&&!years.includes(+range))range='all';
+ const sel=h('select',{id:'range',onchange:e=>{range=e.target.value;render();$('range').focus()}},[['all','Gesamt'],['12','12 Monate bis zur letzten Tankung'],...years.map(y=>[String(y),String(y)])].map(([v,t])=>h('option',{value:v,selected:v===range},t)));
+ $('view').append(h('div',{class:'bar',id:'filters'},h('label',{for:'range'},'Zeitraum'),sel));
+ const F=all.filter(f=>inRange(f.date)),C=car.costs.filter(c=>inRange(c.date));
+ $('view').append(...(tab==='costs'?costsView(C):!F.length?[h('p',{},'In diesem Zeitraum gibt es keine Tankvorgänge.')]:tab==='over'?overview(F):tab==='fills'?fillsView(F):stationsView(F)))}
+
+/* ---------- Dateien ---------- */
+function error(t){$('msg').hidden=!t;$('msg').firstElementChild.textContent=t||''}
+const GONE='Tankbuch läuft nicht mehr. Schließ dieses Fenster und starte das Programm neu.';
+async function api(m,p,body){let r;try{r=await fetch(p,{method:m,body})}catch{throw Error(GONE)}const j=await r.json();if(!r.ok)throw Error(j.error||'Unbekannter Fehler');return j}
+async function refresh(id){const L=await api('GET','backups');cars=[];const bad=[];for(const b of L)try{cars.push(load(b))}catch(e){console.error(e);bad.push(b.id)}
+ car=cars.find(c=>c.id===id)||cars[0]||null;render();if(bad.length)error('Ein gemerktes Backup ließ sich nicht lesen. Öffne es bitte erneut.')}
+async function upload(files){error('');let id=car?.id;const errs=[];for(const f of files)try{id=(await api('POST','backups',f)).ids[0]}catch(e){errs.push(e.message===GONE?GONE:`${f.name}: ${e.message}`)}
+ try{await refresh(id)}catch(e){errs.push(e.message)}if(errs.length)error([...new Set(errs)].join(' '))}
+$('msg').lastElementChild.onclick=()=>error('');
+$('open').onclick=()=>$('file').click();$('file').onchange=e=>{upload([...e.target.files]);e.target.value=''};
+$('vehicle').onchange=e=>{car=cars.find(c=>c.id===e.target.value);range='all';query='';render()};
+$('remove').onclick=async()=>{if(!confirm(`„${car.name}“ aus Tankbuch entfernen? Deine Backup-Datei bleibt erhalten.`))return;try{await api('DELETE','backups/'+car.id);await refresh()}catch(e){error(e.message)}};
+let depth=0;const hasFiles=e=>e.dataTransfer?.types.includes('Files');
+addEventListener('dragenter',e=>{if(hasFiles(e)){depth++;document.body.classList.add('drag')}});
+addEventListener('dragleave',e=>{if(hasFiles(e)&&--depth<=0){depth=0;document.body.classList.remove('drag')}});
+addEventListener('dragover',e=>{if(hasFiles(e))e.preventDefault()});
+addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove('drag');upload([...e.dataTransfer.files])});
+new EventSource('alive');
+refresh().catch(e=>error(e.message));
+</script>
+</body>
+</html>
