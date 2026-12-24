@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,37 @@ func TestDesign(t *testing.T) {
 		}
 	}
 	page("dark")
+}
+
+func TestVersionText(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("MEZ", 3600)
+	defer func() { time.Local = old }()
+	build := func(version, revision, modified string) *debug.BuildInfo {
+		return &debug.BuildInfo{Main: debug.Module{Version: version}, Settings: []debug.BuildSetting{
+			{Key: "vcs.revision", Value: revision},
+			{Key: "vcs.time", Value: "2026-12-24T23:30:00Z"},
+			{Key: "vcs.modified", Value: modified},
+		}}
+	}
+	const rev = "0123456789abcdef"
+	for _, c := range []struct {
+		version string
+		info    *debug.BuildInfo
+		want    string
+	}{
+		{"v1.2.3", build("(devel)", rev, "false"), "Version 1.2.3"},
+		{"", build("v1.2.3", rev, "false"), "Version 1.2.3"},
+		{"", build("(devel)", rev, "false"), "Entwicklungsstand 0123456 vom 25.12.2026, 00:30 Uhr"},
+		{"", build("v1.2.4-0.20261224233000-0123456789ab", rev, "false"), "Entwicklungsstand 0123456 vom 25.12.2026, 00:30 Uhr"},
+		{"", build("v1.2.3+dirty", rev, "true"), "Entwicklungsstand 0123456 vom 25.12.2026, 00:30 Uhr, mit lokalen Änderungen"},
+		{"", &debug.BuildInfo{}, "Version unbekannt"},
+		{"", nil, "Version unbekannt"},
+	} {
+		if got := versionText(c.version, c.info); got != c.want {
+			t.Errorf("%q statt %q", got, c.want)
+		}
+	}
 }
 
 func TestPresence(t *testing.T) {

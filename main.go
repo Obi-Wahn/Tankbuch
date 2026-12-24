@@ -14,12 +14,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -32,6 +34,41 @@ import (
 var indexHTML []byte
 
 const maxSize = 64 << 20
+
+// version setzt GitHub beim Bauen eines Releases auf dessen Tag.
+var version string
+
+var releasePattern = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+
+// versionText beschreibt, welcher Stand läuft: die Version eines Releases,
+// sonst den Commit, den Go beim Bauen in einem Git-Klon selbst einträgt.
+func versionText(version string, info *debug.BuildInfo) string {
+	if info == nil {
+		info = &debug.BuildInfo{}
+	}
+	if version == "" && releasePattern.MatchString(info.Main.Version) {
+		version = info.Main.Version
+	}
+	if version != "" {
+		return "Version " + strings.TrimPrefix(version, "v")
+	}
+	set := map[string]string{}
+	for _, s := range info.Settings {
+		set[s.Key] = s.Value
+	}
+	rev := set["vcs.revision"]
+	if rev == "" {
+		return "Version unbekannt"
+	}
+	text := "Entwicklungsstand " + rev[:min(7, len(rev))]
+	if t, err := time.Parse(time.RFC3339, set["vcs.time"]); err == nil {
+		text += " vom " + t.Local().Format("02.01.2006, 15:04 Uhr")
+	}
+	if set["vcs.modified"] == "true" {
+		text += ", mit lokalen Änderungen"
+	}
+	return text
+}
 
 type backup struct {
 	ID    string `json:"id"`
@@ -320,12 +357,14 @@ func handler(token, host string, s store, enter, leave func()) http.Handler {
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(v)
 	}
+	info, _ := debug.ReadBuildInfo()
+	index := bytes.Replace(indexHTML, []byte("{{version}}"), []byte(html.EscapeString(versionText(version, info))), 1)
 	mux := http.NewServeMux()
 	base := "/" + token + "/"
 	mux.HandleFunc("GET "+base+"{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
-		w.Write(bytes.Replace(indexHTML, []byte(`data-design="system"`), []byte(`data-design="`+s.design()+`"`), 1))
+		w.Write(bytes.Replace(index, []byte(`data-design="system"`), []byte(`data-design="`+s.design()+`"`), 1))
 	})
 	mux.HandleFunc("GET "+base+"backups", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.list())
