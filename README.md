@@ -24,7 +24,7 @@ Danach auf „Backup öffnen“ klicken oder die Datei (ZIP oder CSV) ins Fenste
 - Geöffnete Backups werden als Kopie gemerkt, je Fahrzeug das zuletzt geöffnete („Ordner öffnen“ ersetzt es nur, wenn der Ordner keinen älteren Stand enthält): unter Windows in `%AppData%\tankbuch`, unter Linux in `~/.config/tankbuch`.
 - Oben links im Fenster steht, welche Version läuft. Bei selbst gebauten Programmen ohne Versions-Tag steht dort der Git-Commit mit Datum.
 - Oben im Fenster lässt sich zwischen hellem und dunklem Farbschema umschalten. „System“ folgt der Einstellung des Betriebssystems. Die Auswahl gilt auch beim nächsten Start.
-- Der Durchschnittsverbrauch ist Gesamtmenge durch Gesamtstrecke zwischen Volltankungen, nicht der Mittelwert der Einzelwerte.
+- Der Durchschnittsverbrauch ist Gesamtmenge durch Gesamtstrecke zwischen Volltankungen, nicht der Mittelwert der Einzelwerte. Er steht in der Einheit, die in Fuelio eingestellt ist, zum Beispiel l/100 km, km/l oder mpg.
 - Ab zwei geladenen Fahrzeugen erscheint der Reiter „Vergleich“ mit Kennzahlen und Verläufen nebeneinander. „Gemeinsam“ beschränkt ihn auf die Zeit, aus der es von allen ausgewählten Fahrzeugen Tankungen gibt.
 - Beträge werden immer in Euro angezeigt, weil das Backup keine Währung enthält.
 - Fahrzeuge mit zwei Tanks (z. B. Benzin und Autogas) werden nicht getrennt ausgewertet.
@@ -34,6 +34,7 @@ Danach auf „Backup öffnen“ klicken oder die Datei (ZIP oder CSV) ins Fenste
 Go ab 1.22, keine weiteren Abhängigkeiten:
 
     go test .
+    node --test    # Berechnungen im Fenster, braucht Node.js ab 22
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o tankbuch .
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o Tankbuch.exe .
 

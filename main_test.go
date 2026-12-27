@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -15,7 +18,7 @@ import (
 const demo = "\"## Vehicle\"\n\"Name\",\"guid\"\n\"Demo\",\"abc\"\n\"## Log\"\n\"Data\",\"Odo (km)\"\n\"2024-01-01\",\"100\"\n"
 
 func TestStore(t *testing.T) {
-	s := store{t.TempDir()}
+	s := &store{dir: t.TempDir()}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	f, _ := zw.Create("vehicle-1-sync.csv")
@@ -51,7 +54,7 @@ func TestKeepNewer(t *testing.T) {
 		{"gleich alt", csv("2024-01-01", "10"), csv("2024-01-01", "10") + "\n", true},
 		{"ohne Änderungszeiten, älter", csv("2024-02-01", ""), csv("2024-01-01", ""), false},
 	} {
-		h := handler("tok", "127.0.0.1:1", store{t.TempDir()}, func() {}, func() {})
+		h := handler("tok", "127.0.0.1:1", &store{dir: t.TempDir()}, func() {}, func() {})
 		do := func(method, path, body string) string {
 			r := httptest.NewRequest(method, path, strings.NewReader(body))
 			r.Host = "127.0.0.1:1"
@@ -82,8 +85,55 @@ func TestKeepNewer(t *testing.T) {
 	}
 }
 
+func TestParallel(t *testing.T) {
+	// Unterschiedlich lang, damit eine vermischte Datei auffällt.
+	csv := func(updated string, rows int) string {
+		return "\"## Vehicle\"\n\"Name\",\"guid\"\n\"Demo\",\"abc\"\n\"## Log\"\n\"Data\",\"Odo (km)\",\"lastupdated\"\n" + strings.Repeat("\"2024-01-01\",\"100\",\""+updated+"\"\n", rows)
+	}
+	older, newer := csv("10", 1500), csv("20", 1400)
+	for range 100 {
+		s := &store{dir: t.TempDir()}
+		var wg sync.WaitGroup
+		for _, b := range []string{older, newer, older, newer} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := s.add([]byte(b), true); err != nil {
+					t.Error(err)
+				}
+				s.list()
+			}()
+		}
+		wg.Wait()
+		if l := s.list(); len(l) != 1 || l[0].CSV != newer {
+			t.Fatal("nach gleichzeitigem Speichern muss der neuere Stand unversehrt übrig bleiben")
+		}
+		if left, _ := filepath.Glob(filepath.Join(s.dir, "*.tmp")); len(left) > 0 {
+			t.Fatalf("Zwischendateien bleiben liegen: %v", left)
+		}
+	}
+}
+
+// Ohne gemeinsames mu, wie bei zwei gestarteten Programmen: Welcher Stand
+// gewinnt, ist offen, aber die Datei muss immer eine der beiden sein.
+func TestWriteFileParallel(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.csv")
+	a, b := strings.Repeat("a", 30000), strings.Repeat("b", 20000)
+	for range 200 {
+		var wg sync.WaitGroup
+		for _, c := range []string{a, b} {
+			wg.Add(1)
+			go func() { defer wg.Done(); writeFile(p, []byte(c)) }()
+		}
+		wg.Wait()
+		if got, err := os.ReadFile(p); err != nil || string(got) != a && string(got) != b {
+			t.Fatalf("Datei fehlt oder ist vermischt: %d Bytes, %v", len(got), err)
+		}
+	}
+}
+
 func TestPictures(t *testing.T) {
-	h := handler("tok", "127.0.0.1:1", store{t.TempDir()}, func() {}, func() {})
+	h := handler("tok", "127.0.0.1:1", &store{dir: t.TempDir()}, func() {}, func() {})
 	do := func(method, path, body string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -122,7 +172,7 @@ func TestPictures(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	h := handler("tok", "127.0.0.1:1", store{t.TempDir()}, func() {}, func() {})
+	h := handler("tok", "127.0.0.1:1", &store{dir: t.TempDir()}, func() {}, func() {})
 	do := func(method, host, path, body string) int {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Host = host
@@ -151,7 +201,7 @@ func TestDesign(t *testing.T) {
 	dir := t.TempDir()
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		// Jedes Mal ein neuer Handler, wie nach einem Neustart.
-		h := handler("tok", "127.0.0.1:1", store{dir}, func() {}, func() {})
+		h := handler("tok", "127.0.0.1:1", &store{dir: dir}, func() {}, func() {})
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Host = "127.0.0.1:1"
 		w := httptest.NewRecorder()

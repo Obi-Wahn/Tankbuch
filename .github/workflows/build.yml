@@ -44,6 +44,7 @@ jobs:
         run: |
           go vet .
           go test .
+          node --test
       - name: Bauen
         run: |
           # Bei einem Release zeigt das Programm dessen Tag als Version an.
