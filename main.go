@@ -213,15 +213,42 @@ func standOf(b []byte) (st stand) {
 	}
 }
 
-type store struct{ dir string }
+// store verwaltet die gemerkten Dateien. mu lässt Anfragen nacheinander darauf
+// zugreifen, weil der Webserver sie gleichzeitig bearbeitet.
+type store struct {
+	dir string
+	mu  sync.Mutex
+}
+
+// writeFile ersetzt p erst, wenn der neue Inhalt vollständig geschrieben ist.
+// Der eindeutige Zwischenname hält auch zwei laufende Programme auseinander.
+func writeFile(p string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(p), ".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
+}
 
 // add merkt sich die Backups aus data. Mit keepNewer bleibt ein schon
 // gemerktes Backup desselben Fahrzeugs erhalten, wenn es aktueller ist.
-func (s store) add(data []byte, keepNewer bool) ([]string, error) {
+func (s *store) add(data []byte, keepNewer bool) ([]string, error) {
 	files, err := extract(data)
 	if err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -235,10 +262,7 @@ func (s store) add(data []byte, keepNewer bool) ([]string, error) {
 				continue
 			}
 		}
-		if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
-			return nil, err
-		}
-		if err := os.Rename(p+".tmp", p); err != nil {
+		if err := writeFile(p, b); err != nil {
 			return nil, err
 		}
 		ids = append(ids, id)
@@ -246,7 +270,14 @@ func (s store) add(data []byte, keepNewer bool) ([]string, error) {
 	return ids, nil
 }
 
-func (s store) list() []backup {
+func (s *store) list() []backup {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.read()
+}
+
+// read ist list für Aufrufer, die mu schon halten.
+func (s *store) read() []backup {
 	out := []backup{}
 	paths, _ := filepath.Glob(filepath.Join(s.dir, "*.csv"))
 	for _, p := range paths {
@@ -263,9 +294,9 @@ func (s store) list() []backup {
 	return out
 }
 
-func (s store) pictureDir() string { return filepath.Join(s.dir, "pictures") }
+func (s *store) pictureDir() string { return filepath.Join(s.dir, "pictures") }
 
-func (s store) pictures() []string {
+func (s *store) pictures() []string {
 	out := []string{}
 	files, _ := os.ReadDir(s.pictureDir())
 	for _, f := range files {
@@ -276,23 +307,23 @@ func (s store) pictures() []string {
 	return out
 }
 
-func (s store) addPicture(name string, data []byte) error {
+func (s *store) addPicture(name string, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.pictureDir(), 0o700); err != nil {
 		return err
 	}
-	p := filepath.Join(s.pictureDir(), name)
-	if err := os.WriteFile(p+".tmp", data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(p+".tmp", p)
+	return writeFile(filepath.Join(s.pictureDir(), name), data)
 }
 
 // remove löscht ein Fahrzeug und die Fotos, die danach kein Backup mehr nennt.
-func (s store) remove(id string) error {
+func (s *store) remove(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := os.Remove(filepath.Join(s.dir, id+".csv")); err != nil {
 		return err
 	}
-	left := s.list()
+	left := s.read()
 	for _, name := range s.pictures() {
 		if !slices.ContainsFunc(left, func(b backup) bool { return strings.Contains(b.CSV, name) }) {
 			if err := os.Remove(filepath.Join(s.pictureDir(), name)); err != nil {
@@ -305,7 +336,7 @@ func (s store) remove(id string) error {
 
 // Das Farbschema liegt beim Programm statt im Browser, weil sich dessen
 // Speicher nach der Adresse richtet und die bei jedem Start wechselt.
-func (s store) design() string {
+func (s *store) design() string {
 	b, _ := os.ReadFile(filepath.Join(s.dir, "design"))
 	if d := string(b); validDesign(d) {
 		return d
@@ -313,7 +344,7 @@ func (s store) design() string {
 	return "system"
 }
 
-func (s store) setDesign(d string) error {
+func (s *store) setDesign(d string) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
@@ -351,7 +382,7 @@ func pictureType(name string) string {
 	return "image/jpeg"
 }
 
-func handler(token, host string, s store, enter, leave func()) http.Handler {
+func handler(token, host string, s *store, enter, leave func()) http.Handler {
 	writeJSON := func(w http.ResponseWriter, code int, v any) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(code)
@@ -474,7 +505,7 @@ func main() {
 			os.Rename(filepath.Join(cfg, "fuelio-viewer"), *dir)
 		}
 	}
-	s := store{*dir}
+	s := &store{dir: *dir}
 	for _, p := range flag.Args() {
 		b, err := os.ReadFile(p)
 		if err == nil {

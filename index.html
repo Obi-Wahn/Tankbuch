@@ -124,11 +124,14 @@ function weather(v){if(!v)return'';const o=Object.fromEntries(v.split('|').map(p
  const n=+o.id,t=n>=200&&n<300?'Gewitter':n>=300&&n<400?'Nieselregen':n>=500&&n<600?'Regen':n>=600&&n<700?'Schnee':n>=700&&n<800?'Nebel oder Dunst':n===800?'klar':n>800&&n<900?'bewölkt':o.desc;
  const temp=num(o.temp);return[temp!=null&&nf(temp,1)+(o.unit==='IMPERIAL'?' °F':' °C'),t,num(o.hum)!=null&&nf(+o.hum)+' % Luftfeuchte'].filter(Boolean).join(', ')}
 
+const ratio=(per100,fuel,dist)=>fuel>0&&dist>0?per100?fuel/dist*100:dist/fuel:null;
 function load(b){const x=sections(b.csv),v=x.Vehicle.rows[0]||{},L=x.Log;
  const unit=(p,d)=>{const m=L.head.find(k=>k.startsWith(p));return m&&/\((.*?)\)/.exec(m)?.[1]||d};
  const dist=unit('Odo','km'),fr=unit('Fuel (','litres'),vol=/gal/i.test(fr)?'gal':'l';
- const metric=dist==='km'&&vol==='l',con=metric?'l/100 km':(L.head[5]||'').replace(/ \(.*/,'');
- const conKey=(L.head[5]||'').replace(/ \(.*/,'');
+ const conKey=(L.head[5]||'').replace(/ \(.*/,''),con=(conKey||'l/100km').replace(/^l\/100km$/i,'l/100 km');
+ /* per100: Menge je Strecke wie l/100 km, sonst Strecke je Menge wie km/l oder mpg.
+    exact: Die Einheit passt zu Kilometern und Litern, der Verbrauch lässt sich ohne Umrechnung selbst bestimmen. */
+ const per100=con.includes('/100'),exact=dist==='km'&&vol==='l'&&/^(l\/100 km|km\/l)$/i.test(con);
  const fav={};for(const f of x.FavStations?.rows||[])fav[f.StationID]=f.NameBrand;
  const pics={};for(const p of x.Pictures?.rows||[])if(p.Type==='1')(pics[p.target_id]??=[]).push(p.Filename);
  const fills=L.rows.map(r=>({date:date(r.Data),odo:num(r.Odo),fuel:num(r.Fuel)||0,full:r.Full==='1',cost:num(r.Price),con:num(r[conKey])||null,
@@ -142,12 +145,12 @@ function load(b){const x=sections(b.csv),v=x.Vehicle.rows[0]||{},L=x.Log;
   if(anchor){sf+=f.fuel;sd+=f.dist||0;sc+=f.cost??NaN;if(f.full&&sd>0)f.seg={fuel:sf,dist:sd,cost:sc}}
   if(f.full){anchor=true;sf=sd=sc=0}
   prev=f}
- for(const f of fills)if(metric&&f.con==null&&f.seg)f.con=f.seg.fuel/f.seg.dist*100;
+ for(const f of fills)if(exact&&f.con==null&&f.seg)f.con=ratio(per100,f.seg.fuel,f.seg.dist);
  const names={};for(const f of fills)names[f.sid||f.city]=f.city;
  for(const f of fills){f.key=f.sid||f.city;let n=names[f.key]||'';const p=n.split(' - ');if(p.length===2&&p[0].trim()===p[1].trim())n=p[0].trim();f.station=n||fav[f.sid]||'Ohne Angabe'}
  const types=Object.fromEntries((x.CostCategories?.rows||[]).map(c=>[c.CostTypeID,c.Name]));
  const costs=(x.Costs?.rows||[]).filter(c=>c.isTemplate!=='1').map(c=>({date:date(c.Date),title:c.CostTitle,type:types[c.CostTypeID]||'',odo:num(c.Odo),notes:c.Notes,cost:(num(c.Cost)||0)*(c.isIncome==='1'?-1:1)})).filter(c=>c.date);
- return{id:b.id,name:v.Name||'Fahrzeug',info:[[v.Make,v.Model,v.Year].filter(Boolean).join(' '),v.Plate].filter(Boolean).join(', '),fills,costs,dist,vol,con,metric}}
+ return{id:b.id,name:v.Name||'Fahrzeug',info:[[v.Make,v.Model,v.Year].filter(Boolean).join(' '),v.Plate].filter(Boolean).join(', '),fills,costs,dist,vol,con,per100,exact}}
 
 /* Fuelio ordnet Fotos manchmal dem falschen Tankvorgang zu, sogar dem eines anderen Fahrzeugs. Der Dateiname nennt die Aufnahmezeit.
    Liegt sie über 60 Tage neben der Tankung, wandert das Foto zu dem einen Tankvorgang ohne Foto, der höchstens einen Tag davor war.
@@ -159,11 +162,13 @@ function movePhotos(cars){const all=cars.flatMap(c=>c.fills.map(f=>({c,f}))),fre
  for(const{p,c,f,to}of moves){f.pics=f.pics.filter(q=>q!==p);to.pics=[...to.pics,p];(to.moved??={})[p]=`Nach der Aufnahmezeit zugeordnet. Im Backup steht das Foto bei ${c.name}, ${day(f.date)}.`}}
 
 const sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
-function stats(F){const g=F.filter(f=>f.seg),d=F.filter(f=>f.dist>0&&f.cost!=null),p=F.filter(f=>f.price&&f.fuel);
- return{dist:sum(F,f=>f.dist),fuel:sum(F,f=>f.fuel),cost:sum(F,f=>f.cost),con:g.length?sum(g,f=>f.seg.fuel)/sum(g,f=>f.seg.dist)*100:null,
+function stats(F){const d=F.filter(f=>f.dist>0&&f.cost!=null),p=F.filter(f=>f.price&&f.fuel);
+ return{dist:sum(F,f=>f.dist),fuel:sum(F,f=>f.fuel),cost:sum(F,f=>f.cost),
   per100:d.length?sum(d,f=>f.cost)/sum(d,f=>f.dist)*100:null,price:p.length?sum(p,f=>f.price*f.fuel)/sum(p,f=>f.fuel):null}}
-/* Ohne metrische Einheiten gilt der Verbrauch aus dem Backup, dann als Mittel der Einzelwerte */
-function consumption(u,F){if(u.metric)return stats(F).con;const c=F.filter(f=>f.con);return c.length?sum(c,f=>f.con)/c.length:null}
+/* Gesamtmenge durch Gesamtstrecke zwischen Volltankungen (oder umgekehrt). Passt die Einheit nicht zu Strecke und Menge,
+   etwa mpg zu Litern, ergibt sich die Menge aus dem Verbrauch im Backup, damit keine Umrechnung nötig ist. */
+function consumption(u,F){const g=F.filter(f=>f.seg&&(u.exact||f.con)),fuel=f=>u.exact?f.seg.fuel:u.per100?f.con*f.seg.dist/100:f.seg.dist/f.con;
+ return ratio(u.per100,sum(g,fuel),sum(g,f=>f.seg.dist))}
 
 /* ---------- Diagramme ---------- */
 function ticks(lo,hi,n=4){const raw=(hi-lo)/n||1,m=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(x=>x*m).find(x=>x>=raw*.999);const a=[];for(let i=Math.floor(lo/st+1e-9);;i++){a.push(+(i*st).toFixed(6));if(i*st>=hi-1e-9)break}return{a,d:Math.max(0,-Math.floor(Math.log10(st)+1e-9))+(st/m===2.5?1:0)}}
@@ -223,14 +228,14 @@ const rangeSelect=(cur,opts,set)=>[h('label',{for:'range'},'Zeitraum'),h('select
 function table(cols,rows,opt={}){return h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},cols.map(c=>h('th',{class:c.n&&'n',scope:'col','aria-sort':opt.sort&&opt.sort.k===c.k?(opt.sort.d>0?'ascending':'descending'):null},opt.onsort&&c.k?h('button',{onclick:()=>opt.onsort(c.k)},c.t+(opt.sort.k===c.k?(opt.sort.d>0?' ↑':' ↓'):'')):c.t)))),h('tbody',{},rows)))}
 const cell=(c,...v)=>h('td',{class:c},...v);
 
-function overview(F){const u=car,t=stats(F),E=u.metric;
+function overview(F){const u=car,t=stats(F);
  const tile=(a,b,c)=>h('div',{class:'tile'},h('div',{},a),h('div',{},b),h('small',{},c||''));
  const cons=F.filter(f=>f.con).map(f=>({date:f.date,v:f.con,t:f.station})),pr=F.filter(f=>f.price).map(f=>({date:f.date,v:f.price,t:f.station}));
- const best=cons.length?cons.reduce((a,b)=>b.v<a.v?b:a):null;
+ const best=cons.length?cons.reduce((a,b)=>(u.per100?b.v<a.v:b.v>a.v)?b:a):null;
  const avgCon=consumption(u,F),one=pts=>[{color:'var(--accent)',pts}];
  const years=yearsOf(F);
  return[h('div',{class:'tiles'},
-   tile('Durchschnittsverbrauch',nf(avgCon,2)+' '+u.con,best&&E?`niedrigster: ${nf(best.v,2)} am ${day(best.date)}`:''),
+   tile('Durchschnittsverbrauch',nf(avgCon,2)+' '+u.con,best?`${u.per100?'niedrigster':'bester Wert'}: ${nf(best.v,2)} am ${day(best.date)}`:''),
    tile('Gefahren',nf(t.dist)+' '+u.dist,`Kilometerstand ${nf(F.at(-1).odo)}`.replace('Kilometerstand',u.dist==='km'?'Kilometerstand':'Tachostand')),
    tile('Spritkosten',eur(t.cost),`${F.length} Tankvorgänge`),
    tile(`Kosten je 100 ${u.dist}`,eur(t.per100),'nur Kraftstoff'),
